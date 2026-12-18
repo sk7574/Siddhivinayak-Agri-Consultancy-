@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Package, Plus, Sprout, X} from 'lucide-react';
+import {AlertCircle, Package, Plus, Sprout, X} from 'lucide-react';
 import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   DATA_UPDATED_EVENT,
@@ -15,6 +15,8 @@ import {
 import {
   DOSE_VALUE_ERROR_MESSAGE,
   applyRecordUpdate,
+  buildDuplicateProductNameMessage,
+  findDuplicateCatalogItemByName,
   formatSmartDose,
   isValidPositiveDoseRaw,
   removeRecordById,
@@ -93,11 +95,17 @@ export const ProductsTab: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
 
+  // Duplicate product name warning modal state
+  const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+
   useBackNavigationLayer(editing !== null, () => {
     if (!editSaving) setEditing(null);
   });
   useBackNavigationLayer(deleting !== null, () => {
     if (!deletePending) setDeleting(null);
+  });
+  useBackNavigationLayer(duplicateWarning !== null, () => {
+    setDuplicateWarning(null);
   });
 
   useEffect(() => {
@@ -156,6 +164,14 @@ export const ProductsTab: React.FC = () => {
       return;
     }
 
+    if (
+      validated.category &&
+      findDuplicateCatalogItemByName(products, validated.name, {category: validated.category})
+    ) {
+      setDuplicateWarning(buildDuplicateProductNameMessage(validated.category));
+      return;
+    }
+
     setProductSaving(true);
     try {
       const created = await addProduct({
@@ -204,6 +220,11 @@ export const ProductsTab: React.FC = () => {
           setBasalDoseError(DOSE_VALUE_ERROR_MESSAGE);
         }
       }
+      return;
+    }
+
+    if (findDuplicateCatalogItemByName(basalDoses, validated.name)) {
+      setDuplicateWarning(buildDuplicateProductNameMessage('Basal Dose'));
       return;
     }
 
@@ -273,6 +294,26 @@ export const ProductsTab: React.FC = () => {
           setEditDoseError(DOSE_VALUE_ERROR_MESSAGE);
         }
       }
+      return;
+    }
+
+    if (isProduct) {
+      if (
+        validated.category &&
+        findDuplicateCatalogItemByName(products, validated.name, {
+          category: validated.category,
+          excludeId: editing.item.id,
+        })
+      ) {
+        setDuplicateWarning(buildDuplicateProductNameMessage(validated.category));
+        return;
+      }
+    } else if (
+      findDuplicateCatalogItemByName(basalDoses, validated.name, {
+        excludeId: editing.item.id,
+      })
+    ) {
+      setDuplicateWarning(buildDuplicateProductNameMessage('Basal Dose'));
       return;
     }
 
@@ -742,6 +783,47 @@ export const ProductsTab: React.FC = () => {
                 className="min-h-[44px] flex-1 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90 disabled:opacity-60"
               >
                 {deletePending ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Duplicate Product Name Warning Modal */}
+      {duplicateWarning && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-catalog-product-title"
+          data-testid="duplicate-catalog-product-dialog"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5C0A1E]" />
+              <div className="min-w-0">
+                <h3
+                  id="duplicate-catalog-product-title"
+                  className="font-display text-lg font-bold text-[#5C0A1E]"
+                >
+                  Duplicate Product Warning
+                </h3>
+                <p
+                  data-testid="duplicate-catalog-product-message"
+                  className="mt-2 text-sm font-semibold text-[#5C0A1E]"
+                >
+                  {duplicateWarning}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                data-testid="duplicate-catalog-product-ok"
+                onClick={() => setDuplicateWarning(null)}
+                className="min-h-[44px] w-full sm:w-auto rounded-xl bg-[#5C0A1E] px-5 py-2.5 text-sm font-bold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A227]"
+              >
+                OK
               </button>
             </div>
           </div>

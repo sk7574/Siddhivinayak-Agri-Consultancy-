@@ -186,3 +186,37 @@ export function partitionProductsByCategory(records: readonly ProductRecord[]): 
 
   return {spray, drip, uncategorized};
 }
+
+export type CatalogDuplicateCategory = ProductCategory | 'Basal Dose';
+
+export function normalizeProductNameForMatch(name: string): string {
+  return name.normalize('NFC').trim().toLowerCase();
+}
+
+export function buildDuplicateProductNameMessage(category: CatalogDuplicateCategory): string {
+  return `Ye Product ${category} Me Pehle Se Hai`;
+}
+
+export function findDuplicateCatalogItemByName(
+  records: readonly ProductRecord[],
+  candidateName: string,
+  options: {category?: ProductCategory; excludeId?: string} = {}
+): ProductRecord | null {
+  const targetKey = normalizeProductNameForMatch(candidateName);
+  if (!targetKey) return null;
+
+  for (const item of records) {
+    if (options.excludeId && item.id === options.excludeId) {
+      continue;
+    }
+    if (options.category && item.category !== options.category) {
+      continue;
+    }
+    if (normalizeProductNameForMatch(item.name) === targetKey) {
+      return item;
+    }
+  }
+
+  return null;
+}
+

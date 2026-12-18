@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   DOSE_VALUE_ERROR_MESSAGE,
   applyRecordUpdate,
+  buildDuplicateProductNameMessage,
   filterAndSortCatalog,
+  findDuplicateCatalogItemByName,
   formatSmartDose,
   partitionProductsByCategory,
   removeRecordById,
@@ -297,5 +299,107 @@ test('filterAndSortCatalog filters live by name and sorts by az, za, recent_adde
     filterAndSortCatalog(list, '', 'recent_used').map((p) => p.id),
     ['p_zeta', 'p_mango', 'p_alpha', 'p_unused_old']
   );
+});
+
+test('buildDuplicateProductNameMessage returns exact category-specific warnings', () => {
+  assert.equal(buildDuplicateProductNameMessage('Spray'), 'Ye Product Spray Me Pehle Se Hai');
+  assert.equal(buildDuplicateProductNameMessage('Drip'), 'Ye Product Drip Me Pehle Se Hai');
+  assert.equal(
+    buildDuplicateProductNameMessage('Basal Dose'),
+    'Ye Product Basal Dose Me Pehle Se Hai'
+  );
+});
+
+test('findDuplicateCatalogItemByName enforces case/whitespace-insensitive category-wise matching and edit excludeId', () => {
+  const products: ProductRecord[] = [
+    {
+      id: 's1',
+      name: 'Test Zinc',
+      doseValue: 100,
+      formulation: 'Powder',
+      information: '',
+      category: 'Spray',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 's2',
+      name: 'Copper Mix',
+      doseValue: 250,
+      formulation: 'Liquid',
+      information: '',
+      category: 'Spray',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+    {
+      id: 'd1',
+      name: 'Humic Gold',
+      doseValue: 500,
+      formulation: 'Liquid',
+      information: '',
+      category: 'Drip',
+      createdAt: 3,
+      updatedAt: 3,
+    },
+    {
+      id: 'u1',
+      name: 'Legacy Only',
+      doseValue: 100,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 4,
+      updatedAt: 4,
+    },
+  ];
+
+  // Same name in same category blocked regardless of case/surrounding whitespace
+  assert.equal(
+    findDuplicateCatalogItemByName(products, '  test zinc  ', {category: 'Spray'})?.id,
+    's1'
+  );
+  // Same name allowed in Drip when only present in Spray
+  assert.equal(findDuplicateCatalogItemByName(products, 'Test Zinc', {category: 'Drip'}), null);
+  // Uncategorized item does not block Spray or Drip
+  assert.equal(
+    findDuplicateCatalogItemByName(products, 'Legacy Only', {category: 'Spray'}),
+    null
+  );
+
+  // Edit own item keeping same name -> allowed (excludeId skips self)
+  assert.equal(
+    findDuplicateCatalogItemByName(products, '  test zinc ', {
+      category: 'Spray',
+      excludeId: 's1',
+    }),
+    null
+  );
+  // Edit item renaming to another existing item in same category -> blocked
+  assert.equal(
+    findDuplicateCatalogItemByName(products, 'ZEBRA ZINC', {category: 'Spray'}),
+    null
+  );
+  assert.equal(
+    findDuplicateCatalogItemByName(products, '  test zinc ', {
+      category: 'Spray',
+      excludeId: 's2',
+    })?.id,
+    's1'
+  );
+
+  // Separate basal dose catalog check (no category filter needed)
+  const basal: ProductRecord[] = [
+    {
+      id: 'b1',
+      name: 'Test Zinc',
+      doseValue: 1000,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ];
+  assert.equal(findDuplicateCatalogItemByName(basal, 'test zinc')?.id, 'b1');
+  assert.equal(findDuplicateCatalogItemByName(basal, 'test zinc', {excludeId: 'b1'}), null);
 });
 
