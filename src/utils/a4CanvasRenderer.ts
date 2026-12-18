@@ -149,10 +149,45 @@ export async function renderScheduleToA4Canvas(
   ctx.lineTo(A4_WIDTH - A4_MARGIN_X, plan.farmerDividerY);
   ctx.stroke();
 
-  // Ordered category sections layout (1, 2, or 3 categories: Spray -> Basal Dose -> Drip)
+  // Ordered category columns side by side (1 full width, 2 equal columns, or 3 equal columns: Spray | Basal Dose | Drip)
   if (plan.orderedSections.length > 0) {
+    // Shared horizontal rule below column headings
+    ctx.strokeStyle = 'rgba(92, 10, 30, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(A4_MARGIN_X, plan.columnHeaderLineY);
+    ctx.lineTo(A4_WIDTH - A4_MARGIN_X, plan.columnHeaderLineY);
+    ctx.stroke();
+
+    // Thin gold vertical divider lines between columns
+    if (plan.dividersX.length > 0) {
+      const dividerBottomY = Math.min(
+        plan.maxBottomY,
+        Math.max(plan.columnHeaderLineY + 90, plan.usedBottomY + 12)
+      );
+      ctx.strokeStyle = 'rgba(201, 162, 39, 0.65)';
+      ctx.lineWidth = 3;
+      for (const divX of plan.dividersX) {
+        ctx.beginPath();
+        ctx.moveTo(divX, plan.columnsTopY);
+        ctx.lineTo(divX, dividerBottomY);
+        ctx.stroke();
+      }
+    }
+
     for (const sec of plan.orderedSections) {
       const accentColor = sec.category === 'spray' ? '#5C0A1E' : '#0B3D2E';
+
+      // Clip text strictly inside each column so long names/doses never cross vertical dividers
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        sec.x - 4,
+        plan.columnsTopY - 6,
+        sec.width + 8,
+        A4_HEIGHT - A4_MARGIN_BOTTOM - plan.columnsTopY + 14
+      );
+      ctx.clip();
 
       ctx.font = `700 ${plan.columnHeaderFontSize}px ${FONT_STACK}`;
       ctx.fillStyle = accentColor;
@@ -160,13 +195,6 @@ export async function renderScheduleToA4Canvas(
       sec.headerLines.forEach((line, idx) => {
         ctx.fillText(line, sec.x, sec.headerY + idx * plan.columnHeaderLineHeight);
       });
-
-      ctx.strokeStyle = 'rgba(92, 10, 30, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(A4_MARGIN_X, sec.headerLineY);
-      ctx.lineTo(A4_WIDTH - A4_MARGIN_X, sec.headerLineY);
-      ctx.stroke();
 
       for (const dateSection of sec.sections) {
         ctx.font = `700 ${plan.dateFontSize}px ${FONT_STACK}`;
@@ -193,6 +221,8 @@ export async function renderScheduleToA4Canvas(
           );
         });
       }
+
+      ctx.restore();
     }
 
     ctx.restore();

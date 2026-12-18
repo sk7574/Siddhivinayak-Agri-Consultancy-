@@ -300,41 +300,76 @@ function buildPlanAtFontPercent(
     itemsStartY: number
   ) => buildChannelSectionsFromBlocks(draft.dates, channel, colWidth, itemsStartY);
 
-  const effectiveSections = getEffectiveCategorySections(draft);
+  const rawEffectiveSections = getEffectiveCategorySections(draft);
+  const nonEmptySections = rawEffectiveSections.filter((sec) =>
+    sec.dates.some((d) => getDateBlockChannelItems(d, sec.category).length > 0)
+  );
+  const effectiveSections = nonEmptySections.length > 0 ? nonEmptySections : rawEffectiveSections;
 
-  // Multi-section or single-section modern category layout (fixed order: Spray -> Basal Dose -> Drip)
-  if (effectiveSections.length === 1) {
-    const only = effectiveSections[0];
-    const selectedCategory = only.category;
-    const headerText = getSingleCategoryHeading(selectedCategory);
-    const headerLines = wrapTextLines(
-      headerText,
-      contentWidth,
-      columnHeaderFontSize,
-      700,
-      measureText
-    );
+  // Side-by-side equal-width columns (1 full width, 2 equal columns, or 3 equal columns in Spray -> Basal Dose -> Drip order)
+  if (effectiveSections.length >= 1) {
+    const colCount = effectiveSections.length;
+    const gap = colCount === 1 ? 0 : colCount === 2 ? 64 : 52;
+    const colWidth =
+      colCount === 1
+        ? contentWidth
+        : Math.floor((contentWidth - gap * (colCount - 1)) / colCount);
+
+    const dividersX: number[] = [];
+    for (let i = 0; i < colCount - 1; i += 1) {
+      const prevColRight = A4_MARGIN_X + (i + 1) * colWidth + i * gap;
+      dividersX.push(prevColRight + gap / 2);
+    }
+
+    const headerMeta = effectiveSections.map((sec) => {
+      const headerText = getSingleCategoryHeading(sec.category);
+      const headerLines = wrapTextLines(
+        headerText,
+        colWidth,
+        columnHeaderFontSize,
+        700,
+        measureText
+      );
+      return {category: sec.category, dates: sec.dates, headerText, headerLines};
+    });
+
+    const maxHeaderLines = Math.max(...headerMeta.map((h) => h.headerLines.length), 1);
     const columnHeaderY = columnsTopY + columnHeaderFontSize;
-    const lastHeaderBaselineY = columnHeaderY + (headerLines.length - 1) * columnHeaderLineHeight;
+    const lastHeaderBaselineY = columnHeaderY + (maxHeaderLines - 1) * columnHeaderLineHeight;
     const columnHeaderLineY = lastHeaderBaselineY + Math.round(18 * scale);
     const itemsStartY = columnHeaderLineY + Math.round(28 * scale);
 
-    const channelResult = buildChannelSectionsFromBlocks(
-      only.dates,
-      selectedCategory,
-      contentWidth,
-      itemsStartY
-    );
-    const singleColumn: RenderedColumnPlan = {
-      x: A4_MARGIN_X,
-      width: contentWidth,
-      headerText,
-      headerLines,
-      headerY: columnHeaderY,
-      sections: channelResult.sections,
-    };
+    let maxEndY = columnHeaderLineY + 20;
+    let allHorizontalFit = true;
+    const orderedSections: RenderedCategorySectionPlan[] = [];
 
-    const emptyOther: RenderedColumnPlan = {
+    headerMeta.forEach((meta, idx) => {
+      const colX = A4_MARGIN_X + idx * (colWidth + gap);
+      const channelResult = buildChannelSectionsFromBlocks(
+        meta.dates,
+        meta.category,
+        colWidth,
+        itemsStartY
+      );
+      if (!channelResult.fitsHorizontally) {
+        allHorizontalFit = false;
+      }
+      if (channelResult.endY > maxEndY) {
+        maxEndY = channelResult.endY;
+      }
+      orderedSections.push({
+        category: meta.category,
+        x: colX,
+        width: colWidth,
+        headerText: meta.headerText,
+        headerLines: meta.headerLines,
+        headerY: columnHeaderY,
+        headerLineY: columnHeaderLineY,
+        sections: channelResult.sections,
+      });
+    });
+
+    const emptyCol: RenderedColumnPlan = {
       x: A4_MARGIN_X,
       width: 0,
       headerText: '',
@@ -343,8 +378,25 @@ function buildPlanAtFontPercent(
       sections: [],
     };
 
-    const usedBottomY = Math.max(channelResult.endY, columnHeaderLineY + 20);
-    const fitsWithinPage = usedBottomY <= maxBottomY && channelResult.fitsHorizontally;
+    const singlePlan = orderedSections[0];
+    const singleColumn: RenderedColumnPlan | null =
+      colCount === 1
+        ? {
+            x: singlePlan.x,
+            width: singlePlan.width,
+            headerText: singlePlan.headerText,
+            headerLines: singlePlan.headerLines,
+            headerY: singlePlan.headerY,
+            sections: singlePlan.sections,
+          }
+        : null;
+
+    const sprayPlan = orderedSections.find((s) => s.category === 'spray');
+    const dripPlan = orderedSections.find((s) => s.category === 'drip');
+    const basalPlan = orderedSections.find((s) => s.category === 'basal');
+
+    const usedBottomY = maxEndY;
+    const fitsWithinPage = usedBottomY <= maxBottomY && allHorizontalFit;
 
     return {
       width: A4_WIDTH,
@@ -356,8 +408,8 @@ function buildPlanAtFontPercent(
       startY,
       maxBottomY,
       usedBottomY,
-      selectedCategory,
-      hasBasal: selectedCategory === 'basal',
+      selectedCategory: colCount === 1 ? effectiveSections[0].category : null,
+      hasBasal: orderedSections.some((s) => s.category === 'basal'),
       farmerText,
       farmerLines,
       farmerY,
@@ -373,113 +425,6 @@ function buildPlanAtFontPercent(
       rowFontSize,
       rowLineHeight,
       singleColumn,
-      orderedSections: [
-        {
-          category: selectedCategory,
-          x: A4_MARGIN_X,
-          width: contentWidth,
-          headerText,
-          headerLines,
-          headerY: columnHeaderY,
-          headerLineY: columnHeaderLineY,
-          sections: channelResult.sections,
-        },
-      ],
-      sprayColumn: selectedCategory === 'spray' ? singleColumn : emptyOther,
-      basalColumn: null,
-      dripColumn: selectedCategory === 'drip' ? singleColumn : emptyOther,
-      dividersX: [],
-    };
-  }
-
-  if (effectiveSections.length >= 2) {
-    let cursorY = columnsTopY;
-    let allHorizontalFit = true;
-    const sectionGap = Math.max(24, Math.round(42 * scale));
-    const orderedSections: RenderedCategorySectionPlan[] = [];
-
-    for (let sIdx = 0; sIdx < effectiveSections.length; sIdx += 1) {
-      const sec = effectiveSections[sIdx];
-      const headerText = getSingleCategoryHeading(sec.category);
-      const headerLines = wrapTextLines(
-        headerText,
-        contentWidth,
-        columnHeaderFontSize,
-        700,
-        measureText
-      );
-      const headerY = cursorY + columnHeaderFontSize;
-      const lastHeaderBaselineY = headerY + (headerLines.length - 1) * columnHeaderLineHeight;
-      const headerLineY = lastHeaderBaselineY + Math.round(16 * scale);
-      const itemsStartY = headerLineY + Math.round(24 * scale);
-
-      const channelResult = buildChannelSectionsFromBlocks(
-        sec.dates,
-        sec.category,
-        contentWidth,
-        itemsStartY
-      );
-      if (!channelResult.fitsHorizontally) {
-        allHorizontalFit = false;
-      }
-
-      orderedSections.push({
-        category: sec.category,
-        x: A4_MARGIN_X,
-        width: contentWidth,
-        headerText,
-        headerLines,
-        headerY,
-        headerLineY,
-        sections: channelResult.sections,
-      });
-
-      const sectionBottomY = Math.max(channelResult.endY, headerLineY + 20);
-      cursorY = sectionBottomY + (sIdx < effectiveSections.length - 1 ? sectionGap : 0);
-    }
-
-    const emptyCol: RenderedColumnPlan = {
-      x: A4_MARGIN_X,
-      width: 0,
-      headerText: '',
-      headerLines: [],
-      headerY: columnsTopY + columnHeaderFontSize,
-      sections: [],
-    };
-
-    const sprayPlan = orderedSections.find((s) => s.category === 'spray');
-    const dripPlan = orderedSections.find((s) => s.category === 'drip');
-
-    const usedBottomY = cursorY;
-    const fitsWithinPage = usedBottomY <= maxBottomY && allHorizontalFit;
-
-    return {
-      width: A4_WIDTH,
-      height: A4_HEIGHT,
-      fontPercent: clampedFontPercent,
-      scale,
-      fitsWithinPage,
-      headerTopPercent: clampedTopPercent,
-      startY,
-      maxBottomY,
-      usedBottomY,
-      selectedCategory: orderedSections[0]?.category ?? null,
-      hasBasal: orderedSections.some((s) => s.category === 'basal'),
-      farmerText,
-      farmerLines,
-      farmerY,
-      farmerFontSize,
-      farmerLineHeight,
-      farmerDividerY,
-      columnsTopY,
-      columnHeaderLineY: orderedSections[0]?.headerLineY ?? columnsTopY,
-      columnHeaderFontSize,
-      columnHeaderLineHeight,
-      dateFontSize,
-      dateLineHeight,
-      rowFontSize,
-      rowLineHeight,
-      singleColumn: null,
       orderedSections,
       sprayColumn: sprayPlan
         ? {
@@ -491,7 +436,16 @@ function buildPlanAtFontPercent(
             sections: sprayPlan.sections,
           }
         : emptyCol,
-      basalColumn: null,
+      basalColumn: basalPlan
+        ? {
+            x: basalPlan.x,
+            width: basalPlan.width,
+            headerText: basalPlan.headerText,
+            headerLines: basalPlan.headerLines,
+            headerY: basalPlan.headerY,
+            rows: basalPlan.sections.flatMap((s) => s.rows),
+          }
+        : null,
       dripColumn: dripPlan
         ? {
             x: dripPlan.x,
@@ -502,7 +456,7 @@ function buildPlanAtFontPercent(
             sections: dripPlan.sections,
           }
         : emptyCol,
-      dividersX: [],
+      dividersX,
     };
   }
 

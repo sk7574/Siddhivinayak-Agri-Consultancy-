@@ -176,30 +176,106 @@ test('wrapTextLines keeps every wrapped line within maxWidth', () => {
   }
 });
 
-test('multi-category draft renders all saved sections stacked in fixed Spray -> Basal Dose -> Drip order without overlap', () => {
+test('Farmer Raj 3-category schedule (Spray 3 dates, Basal 3 dates, Drip 2 dates) lays out 3 equal columns side by side with gold dividers and independent flow', () => {
   let draft = createInitialScheduleDraft('dr1', 'drip');
-  draft.farmerName = 'Ramesh Patil';
-  draft = updateDateBlockText(draft, 'dr1', '28 Dec 2026');
+  draft.farmerName = 'Raj';
+  draft = updateDateBlockText(draft, 'dr1', '19 Dec 2026');
   draft = addProductToDateBlock(draft, 'dr1', 'drip', P3, 'ldr1');
+  draft = addNextDateBlock(draft, 'dr2');
+  draft = updateDateBlockText(draft, 'dr2', '26 Dec 2026');
+  draft = addProductToDateBlock(draft, 'dr2', 'drip', P4, 'ldr2');
 
   draft = saveAndSwitchScheduleCategory(draft, 'spray', 's1');
   draft = updateDateBlockText(draft, 's1', '18 Dec 2026');
   draft = addProductToDateBlock(draft, 's1', 'spray', P1, 'ls1');
+  draft = addNextDateBlock(draft, 's2');
+  draft = updateDateBlockText(draft, 's2', '25 Dec 2026');
+  draft = addProductToDateBlock(draft, 's2', 'spray', P2, 'ls2');
+  draft = addNextDateBlock(draft, 's3');
+  draft = updateDateBlockText(draft, 's3', '02 Jan 2027');
+  draft = addProductToDateBlock(draft, 's3', 'spray', P4, 'ls3');
 
   draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
   draft = updateDateBlockText(draft, 'b1', '20 Dec 2026');
   draft = addProductToDateBlock(draft, 'b1', 'basal', B1, 'lb1');
+  draft = addNextDateBlock(draft, 'b2');
+  draft = updateDateBlockText(draft, 'b2', '27 Dec 2026');
+  draft = addProductToDateBlock(draft, 'b2', 'basal', B2, 'lb2');
+  draft = addNextDateBlock(draft, 'b3');
+  draft = updateDateBlockText(draft, 'b3', '04 Jan 2027');
+  draft = addProductToDateBlock(draft, 'b3', 'basal', B1, 'lb3');
 
   const plan = computeA4LayoutPlan(draft, 22, approxMeasure, 130);
   assert.deepEqual(
     plan.orderedSections.map((s) => s.category),
     ['spray', 'basal', 'drip']
   );
-  assert.equal(plan.orderedSections[0].headerText, 'SPRAY (200 LITRE WATER)');
-  assert.equal(plan.orderedSections[1].headerText, 'BASAL DOSE');
-  assert.equal(plan.orderedSections[2].headerText, 'DRIP (PER ACRE)');
-  assert.ok(plan.orderedSections[0].headerY < plan.orderedSections[1].headerY);
-  assert.ok(plan.orderedSections[1].headerY < plan.orderedSections[2].headerY);
+
+  const [sprayCol, basalCol, dripCol] = plan.orderedSections;
+  // Fixed headings
+  assert.equal(sprayCol.headerText, 'SPRAY (200 LITRE WATER)');
+  assert.equal(basalCol.headerText, 'BASAL DOSE');
+  assert.equal(dripCol.headerText, 'DRIP (PER ACRE)');
+
+  // Equal column widths side by side (same top baseline, increasing X left-to-right)
+  assert.equal(sprayCol.width, basalCol.width);
+  assert.equal(basalCol.width, dripCol.width);
+  assert.equal(sprayCol.headerY, basalCol.headerY);
+  assert.equal(basalCol.headerY, dripCol.headerY);
+  assert.ok(sprayCol.x + sprayCol.width < basalCol.x);
+  assert.ok(basalCol.x + basalCol.width < dripCol.x);
+
+  // Two thin vertical gold dividers centered between columns
+  assert.equal(plan.dividersX.length, 2);
+  assert.ok(plan.dividersX[0] > sprayCol.x + sprayCol.width && plan.dividersX[0] < basalCol.x);
+  assert.ok(plan.dividersX[1] > basalCol.x + basalCol.width && plan.dividersX[1] < dripCol.x);
+
+  // Independent date counts per column
+  assert.equal(sprayCol.sections.length, 3);
+  assert.equal(basalCol.sections.length, 3);
+  assert.equal(dripCol.sections.length, 2);
+
+  // Long product names wrap strictly within their column width (never overlapping next column)
+  for (const col of plan.orderedSections) {
+    for (const dateSec of col.sections) {
+      for (const row of dateSec.rows) {
+        const doseW = approxMeasure(row.doseText, plan.rowFontSize, 700);
+        for (const line of row.nameLines) {
+          assert.ok(approxMeasure(line, plan.rowFontSize, 600) + doseW < col.width);
+        }
+      }
+    }
+  }
+
+  assert.equal(plan.fitsWithinPage, true);
+});
+
+test('2 saved categories divide A4 into 2 equal columns with 1 divider, ignoring any empty third category', () => {
+  let draft = createInitialScheduleDraft('s1', 'spray');
+  draft.farmerName = 'Raj';
+  draft = updateDateBlockText(draft, 's1', '18 Dec 2026');
+  draft = addProductToDateBlock(draft, 's1', 'spray', P1, 'ls1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'dr1');
+  draft = updateDateBlockText(draft, 'dr1', '20 Dec 2026');
+  draft = addProductToDateBlock(draft, 'dr1', 'drip', P3, 'ldr1');
+
+  // Switch to Basal with empty date text only -> empty column must not show
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
+  draft = updateDateBlockText(draft, 'b1', '22 Dec 2026');
+
+  const plan = computeA4LayoutPlan(draft, 22, approxMeasure, 130);
+  assert.deepEqual(
+    plan.orderedSections.map((s) => s.category),
+    ['spray', 'drip']
+  );
+  assert.equal(plan.orderedSections[0].width, plan.orderedSections[1].width);
+  assert.equal(plan.orderedSections[0].headerY, plan.orderedSections[1].headerY);
+  assert.equal(plan.dividersX.length, 1);
+  assert.ok(
+    plan.dividersX[0] > plan.orderedSections[0].x + plan.orderedSections[0].width &&
+      plan.dividersX[0] < plan.orderedSections[1].x
+  );
   assert.equal(plan.fitsWithinPage, true);
 });
 
