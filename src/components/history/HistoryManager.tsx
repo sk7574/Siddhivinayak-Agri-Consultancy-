@@ -1,0 +1,421 @@
+import React, {useEffect, useState} from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Eye,
+  History as HistoryIcon,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  deleteHistoryEntries,
+  deleteHistoryEntry,
+  getAllHistory,
+} from '../../db/storage';
+import {
+  buildDeleteConfirmText,
+  filterValidSelectedIds,
+  formatHistoryDate,
+  removeHistoryIds,
+  toggleSelectAllHistory,
+  toggleSelectedHistoryId,
+  type HistoryRecord,
+} from '../../utils/historyLogic';
+import {
+  dataUrlToPngFile,
+  downloadImageBlob,
+  shareScheduleImageFile,
+} from '../../utils/shareImage';
+
+type DeleteConfirmation =
+  | {mode: 'single'; item: HistoryRecord}
+  | {mode: 'multi'; ids: string[]};
+
+export const HistoryManager: React.FC = () => {
+  const [items, setItems] = useState<HistoryRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState<DeleteConfirmation | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [viewingItem, setViewingItem] = useState<HistoryRecord | null>(null);
+  const [modalSharing, setModalSharing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const list = await getAllHistory();
+        if (active) {
+          setItems(list);
+        }
+      } catch {
+        if (active) {
+          setErrorMessage('Unable to load shared history from device storage.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allSelected = items.length > 0 && selectedIds.length === items.length;
+
+  const handleToggleItem = (id: string) => {
+    setSelectedIds((prev) => toggleSelectedHistoryId(prev, id));
+  };
+
+  const handleToggleSelectAll = () => {
+    setSelectedIds((prev) => toggleSelectAllHistory(items, prev.length === items.length && items.length > 0));
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete || isDeleting) return;
+    setErrorMessage('');
+    setStatusMessage('');
+    setIsDeleting(true);
+    try {
+      if (confirmDelete.mode === 'single') {
+        await deleteHistoryEntry(confirmDelete.item.id);
+        const remaining = removeHistoryIds(items, [confirmDelete.item.id]);
+        setItems(remaining);
+        setSelectedIds((prev) => filterValidSelectedIds(prev, remaining));
+        if (viewingItem?.id === confirmDelete.item.id) {
+          setViewingItem(null);
+        }
+        setStatusMessage(`Deleted schedule for ${confirmDelete.item.farmerName}.`);
+      } else {
+        await deleteHistoryEntries(confirmDelete.ids);
+        const remaining = removeHistoryIds(items, confirmDelete.ids);
+        setItems(remaining);
+        setSelectedIds((prev) => filterValidSelectedIds(prev, remaining));
+        if (viewingItem && confirmDelete.ids.includes(viewingItem.id)) {
+          setViewingItem(null);
+        }
+        setStatusMessage(
+          `Deleted ${confirmDelete.ids.length} ${
+            confirmDelete.ids.length === 1 ? 'schedule' : 'schedules'
+          } from History.`
+        );
+      }
+      setConfirmDelete(null);
+    } catch {
+      setErrorMessage('Unable to delete selected history item(s). Please try again.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleReShare = async (item: HistoryRecord) => {
+    if (modalSharing) return;
+    setErrorMessage('');
+    setStatusMessage('');
+    setModalSharing(true);
+    try {
+      const file = await dataUrlToPngFile(item.imageDataUrl, item.fileName);
+      const {outcome} = await shareScheduleImageFile(file);
+      if (outcome === 'shared') {
+        setStatusMessage(`Re-shared A4 image for ${item.farmerName}.`);
+      } else if (outcome === 'downloaded-fallback') {
+        setStatusMessage(
+          `Direct share sheet unavailable on this browser. Downloaded image for ${item.farmerName}.`
+        );
+      }
+    } catch {
+      setErrorMessage('Could not re-share the schedule image.');
+    } finally {
+      setModalSharing(false);
+    }
+  };
+
+  const handleReDownload = async (item: HistoryRecord) => {
+    setErrorMessage('');
+    setStatusMessage('');
+    try {
+      const file = await dataUrlToPngFile(item.imageDataUrl, item.fileName);
+      downloadImageBlob(file, item.fileName);
+      setStatusMessage(`Downloaded ${item.fileName}.`);
+    } catch {
+      setErrorMessage('Could not download the schedule image.');
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Multi-Select Bar */}
+      <section className="rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0B3D2E] text-[#E8D5A3]">
+              <HistoryIcon className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#5C0A1E]">Shared History</h2>
+              <p className="text-xs sm:text-sm text-[#2B2118]/75">
+                {loading
+                  ? 'Loading saved schedules...'
+                  : `${items.length} ${items.length === 1 ? 'schedule' : 'schedules'} saved · Only shared or downloaded schedules appear here.`}
+              </p>
+            </div>
+          </div>
+
+          {!loading && items.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleToggleSelectAll}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#5C0A1E] hover:border-[#C9A227] transition-colors"
+              >
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={() => {}}
+                  aria-label={allSelected ? 'Deselect all schedules' : 'Select all schedules'}
+                  className="h-4 w-4 accent-[#5C0A1E] pointer-events-none"
+                />
+                <span>{allSelected ? 'Deselect All' : 'Select All'}</span>
+              </button>
+
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete({mode: 'multi', ids: selectedIds})}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#5C0A1E] px-4 py-2 text-xs sm:text-sm font-semibold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 transition-colors"
+                >
+                  <Trash2 className="h-4 w-4 shrink-0" />
+                  <span>Delete Selected ({selectedIds.length})</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#5C0A1E]/25 bg-[#5C0A1E]/10 px-4 py-3 text-sm text-[#5C0A1E]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {statusMessage && (
+          <div
+            role="status"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#0B3D2E]/25 bg-[#0B3D2E]/10 px-4 py-3 text-sm text-[#0B3D2E]"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{statusMessage}</span>
+          </div>
+        )}
+
+        {/* Delete Confirmation Prompt */}
+        {confirmDelete && (
+          <div
+            role="alertdialog"
+            aria-labelledby="history-delete-confirm-text"
+            className="mt-4 rounded-xl border-2 border-[#5C0A1E]/40 bg-[#FFF8EC] p-4"
+          >
+            <p id="history-delete-confirm-text" className="text-sm font-semibold text-[#5C0A1E]">
+              {confirmDelete.mode === 'single'
+                ? buildDeleteConfirmText(1, confirmDelete.item.farmerName)
+                : buildDeleteConfirmText(confirmDelete.ids.length)}
+            </p>
+            <p className="mt-1 text-xs text-[#2B2118]/75">
+              This removes the saved image record from History permanently.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                disabled={isDeleting}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#5C0A1E] px-4 py-2 text-xs sm:text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                disabled={isDeleting}
+                className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-xs sm:text-sm font-semibold text-[#2B2118] hover:border-[#5C0A1E]/40"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Empty State or Saved History Cards */}
+      {!loading && items.length === 0 ? (
+        <section className="rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-8 text-center shadow-sm">
+          <p className="font-display text-lg font-bold text-[#5C0A1E]">No shared schedules yet</p>
+          <p className="mt-1 text-sm text-[#2B2118]/75">
+            Create a schedule and share or download the A4 image—it will appear here automatically.
+            Unshared schedules are never saved.
+          </p>
+        </section>
+      ) : (
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {items.map((item) => {
+            const isSelected = selectedIds.includes(item.id);
+            return (
+              <li
+                key={item.id}
+                className={`rounded-2xl border bg-[#FFFFFF] p-4 shadow-sm transition-colors ${
+                  isSelected ? 'border-[#5C0A1E] bg-[#FFF8EC]/40' : 'border-[#E8D5A3]'
+                }`}
+              >
+                <div className="flex items-start gap-3.5">
+                  <label className="flex min-h-[44px] min-w-[32px] cursor-pointer items-center justify-center pt-1">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => handleToggleItem(item.id)}
+                      aria-label={`Select schedule for ${item.farmerName}`}
+                      className="h-5 w-5 accent-[#5C0A1E] cursor-pointer"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewingItem(item)}
+                    aria-label={`View full A4 schedule for ${item.farmerName}`}
+                    className="aspect-[210/297] w-20 sm:w-24 shrink-0 overflow-hidden rounded-lg border border-[#C9A227]/70 bg-[#FFF8EC] shadow-xs hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#C9A227]"
+                  >
+                    <img
+                      src={item.thumbnailDataUrl}
+                      alt={`Thumbnail for ${item.farmerName}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewingItem(item)}
+                      className="text-left font-display text-base sm:text-lg font-bold text-[#5C0A1E] hover:underline break-words"
+                    >
+                      {item.farmerName}
+                    </button>
+                    <p className="text-xs font-medium text-[#2B2118]/75">
+                      {formatHistoryDate(item.sharedAt)}
+                    </p>
+                    <p className="text-xs text-[#2B2118]/65 tabular-nums">
+                      {item.dateCount} {item.dateCount === 1 ? 'Date' : 'Dates'} ·{' '}
+                      {item.actionType === 'shared' ? 'Shared Image' : 'Downloaded Image'} ·{' '}
+                      {item.imageWidth}×{item.imageHeight}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewingItem(item)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0B3D2E] px-3 py-1.5 text-xs font-semibold text-[#FFF8EC] hover:bg-[#0B3D2E]/90 transition-colors"
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" />
+                        <span>View &amp; Share</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete({mode: 'single', item})}
+                        aria-label={`Delete schedule for ${item.farmerName}`}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#5C0A1E]/30 bg-[#FFF8EC] px-3 py-1.5 text-xs font-semibold text-[#5C0A1E] hover:bg-[#5C0A1E] hover:text-[#FFF8EC] transition-colors"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {/* Full-Resolution A4 Image Viewer & Re-Share Modal */}
+      {viewingItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="history-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/80 p-3 sm:p-6"
+        >
+          <div className="flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-2xl border-2 border-[#C9A227] bg-[#FFF8EC] shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between gap-3 bg-[#5C0A1E] px-4 py-3 text-[#FFF8EC]">
+              <div className="min-w-0">
+                <h3 id="history-modal-title" className="font-display text-base sm:text-lg font-bold truncate">
+                  {viewingItem.farmerName}
+                </h3>
+                <p className="text-xs text-[#E8D5A3]">
+                  {formatHistoryDate(viewingItem.sharedAt)} · {viewingItem.imageWidth} ×{' '}
+                  {viewingItem.imageHeight} px
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                aria-label="Close full image preview"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFFFFF]/15 text-[#FFF8EC] hover:bg-[#FFFFFF]/25"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4 flex justify-center bg-[#2B2118]/10">
+              <img
+                src={viewingItem.imageDataUrl}
+                alt={`Full A4 schedule for ${viewingItem.farmerName}`}
+                className="max-h-[66dvh] w-auto max-w-full rounded-lg border border-[#C9A227]/80 bg-[#FFFFFF] shadow-md object-contain"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8D5A3] bg-[#FFFFFF] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                <button
+                  type="button"
+                  onClick={() => void handleReShare(viewingItem)}
+                  disabled={modalSharing}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-[#0B3D2E] px-5 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#0B3D2E]/90 disabled:opacity-50"
+                >
+                  <Share2 className="h-4 w-4 shrink-0" />
+                  <span>{modalSharing ? 'Sharing...' : 'Re-Share Image (WhatsApp)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleReDownload(viewingItem)}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>Download</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:border-[#5C0A1E]/40"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

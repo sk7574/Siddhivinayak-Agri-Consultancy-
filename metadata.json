@@ -1,0 +1,6 @@
+{
+  "name": "Siddhivinayak Agri Consultancy",
+  "description": "Pomegranate spray, drip, and basal dose schedule maker for Siddhivinayak Agri Consultancy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,166 @@
+export type FormulationType = 'Powder' | 'Liquid';
+export type ProductCategory = 'Spray' | 'Drip';
+export type ProductSortFilter = 'az' | 'za' | 'recent_added' | 'recent_used';
+
+export interface ProductRecord {
+  id: string;
+  name: string;
+  doseValue: number;
+  formulation: FormulationType;
+  information: string;
+  category?: ProductCategory;
+  lastUsedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProductDraftInput {
+  name: string;
+  doseRaw: string;
+  formulation: FormulationType;
+  information: string;
+  category?: ProductCategory | null;
+}
+
+export interface ValidateProductOptions {
+  requireCategory?: boolean;
+}
+
+export function formatCleanNumber(value: number): string {
+  const rounded = Math.round(value * 1000) / 1000;
+  return Number.isInteger(rounded) ? String(rounded) : String(parseFloat(rounded.toFixed(3)));
+}
+
+export function formatSmartDose(doseValue: number, formulation: FormulationType): string {
+  if (!Number.isFinite(doseValue) || doseValue <= 0) {
+    return '';
+  }
+
+  if (formulation === 'Powder') {
+    if (doseValue < 1000) {
+      return `${formatCleanNumber(doseValue)} GM`;
+    }
+    return `${formatCleanNumber(doseValue / 1000)} KG`;
+  }
+
+  if (doseValue < 1000) {
+    return `${formatCleanNumber(doseValue)} ML`;
+  }
+  return `${formatCleanNumber(doseValue / 1000)} LTR`;
+}
+
+export function validateProductInput(
+  input: ProductDraftInput,
+  options: ValidateProductOptions = {}
+):
+  | {
+      ok: true;
+      name: string;
+      doseValue: number;
+      formulation: FormulationType;
+      information: string;
+      category?: ProductCategory;
+    }
+  | {ok: false; error: string} {
+  if (options.requireCategory) {
+    if (input.category !== 'Spray' && input.category !== 'Drip') {
+      return {ok: false, error: 'Pehle Spray ya Drip select karo'};
+    }
+  }
+
+  const name = input.name.trim();
+  if (!name) {
+    return {ok: false, error: 'Please enter a product name.'};
+  }
+
+  const doseValue = Number(input.doseRaw);
+  if (!input.doseRaw.trim() || !Number.isFinite(doseValue) || doseValue <= 0) {
+    return {ok: false, error: 'Please enter a valid Dose/Praman greater than 0.'};
+  }
+
+  if (input.formulation !== 'Powder' && input.formulation !== 'Liquid') {
+    return {ok: false, error: 'Please select Powder or Liquid formulation.'};
+  }
+
+  const category =
+    input.category === 'Spray' || input.category === 'Drip' ? input.category : undefined;
+
+  return {
+    ok: true,
+    name,
+    doseValue,
+    formulation: input.formulation,
+    information: input.information.trim(),
+    ...(category ? {category} : {}),
+  };
+}
+
+export function applyRecordUpdate(
+  records: readonly ProductRecord[],
+  updated: ProductRecord
+): ProductRecord[] {
+  return records.map((item) => (item.id === updated.id ? updated : item));
+}
+
+export function removeRecordById(
+  records: readonly ProductRecord[],
+  id: string
+): ProductRecord[] {
+  return records.filter((item) => item.id !== id);
+}
+
+export function filterAndSortCatalog(
+  records: readonly ProductRecord[],
+  searchQuery: string,
+  sortBy: ProductSortFilter
+): ProductRecord[] {
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? records.filter((item) => item.name.toLowerCase().includes(normalizedQuery))
+    : [...records];
+
+  filtered.sort((a, b) => {
+    switch (sortBy) {
+      case 'az': {
+        const cmp = a.name.localeCompare(b.name, undefined, {sensitivity: 'base'});
+        return cmp !== 0 ? cmp : b.createdAt - a.createdAt;
+      }
+      case 'za': {
+        const cmp = b.name.localeCompare(a.name, undefined, {sensitivity: 'base'});
+        return cmp !== 0 ? cmp : b.createdAt - a.createdAt;
+      }
+      case 'recent_used': {
+        const aUsed = a.lastUsedAt ?? a.updatedAt ?? a.createdAt;
+        const bUsed = b.lastUsedAt ?? b.updatedAt ?? b.createdAt;
+        return bUsed !== aUsed ? bUsed - aUsed : b.createdAt - a.createdAt;
+      }
+      case 'recent_added':
+      default:
+        return b.createdAt - a.createdAt;
+    }
+  });
+
+  return filtered;
+}
+
+export function partitionProductsByCategory(records: readonly ProductRecord[]): {
+  spray: ProductRecord[];
+  drip: ProductRecord[];
+  uncategorized: ProductRecord[];
+} {
+  const spray: ProductRecord[] = [];
+  const drip: ProductRecord[] = [];
+  const uncategorized: ProductRecord[] = [];
+
+  for (const item of records) {
+    if (item.category === 'Spray') {
+      spray.push(item);
+    } else if (item.category === 'Drip') {
+      drip.push(item);
+    } else {
+      uncategorized.push(item);
+    }
+  }
+
+  return {spray, drip, uncategorized};
+}

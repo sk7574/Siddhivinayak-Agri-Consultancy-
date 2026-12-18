@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyRecordUpdate,
+  filterAndSortCatalog,
+  formatSmartDose,
+  partitionProductsByCategory,
+  removeRecordById,
+  validateProductInput,
+  type ProductRecord,
+} from './productLogic';
+
+test('formatSmartDose handles Powder GM and KG thresholds', () => {
+  assert.equal(formatSmartDose(500, 'Powder'), '500 GM');
+  assert.equal(formatSmartDose(999, 'Powder'), '999 GM');
+  assert.equal(formatSmartDose(1000, 'Powder'), '1 KG');
+  assert.equal(formatSmartDose(1500, 'Powder'), '1.5 KG');
+});
+
+test('formatSmartDose handles Liquid ML and LTR thresholds', () => {
+  assert.equal(formatSmartDose(250, 'Liquid'), '250 ML');
+  assert.equal(formatSmartDose(999, 'Liquid'), '999 ML');
+  assert.equal(formatSmartDose(1000, 'Liquid'), '1 LTR');
+  assert.equal(formatSmartDose(2000, 'Liquid'), '2 LTR');
+});
+
+test('validateProductInput validates required fields, mandatory category, and trims text', () => {
+  const missingCategory = validateProductInput(
+    {
+      name: 'Copper Oxychloride',
+      doseRaw: '500',
+      formulation: 'Powder',
+      information: '',
+      category: null,
+    },
+    {requireCategory: true}
+  );
+  assert.deepEqual(missingCategory, {
+    ok: false,
+    error: 'Pehle Spray ya Drip select karo',
+  });
+
+  const missingName = validateProductInput({
+    name: '   ',
+    doseRaw: '500',
+    formulation: 'Powder',
+    information: '',
+  });
+  assert.equal(missingName.ok, false);
+
+  const invalidDose = validateProductInput({
+    name: 'Copper Oxychloride',
+    doseRaw: '0',
+    formulation: 'Powder',
+    information: '',
+  });
+  assert.equal(invalidDose.ok, false);
+
+  const validProduct = validateProductInput(
+    {
+      name: '  Copper Oxychloride  ',
+      doseRaw: '500',
+      formulation: 'Powder',
+      information: '  Fungal protection  ',
+      category: 'Spray',
+    },
+    {requireCategory: true}
+  );
+  assert.deepEqual(validProduct, {
+    ok: true,
+    name: 'Copper Oxychloride',
+    doseValue: 500,
+    formulation: 'Powder',
+    information: 'Fungal protection',
+    category: 'Spray',
+  });
+});
+
+test('applyRecordUpdate replaces matching item without increasing count and preserves/updates category', () => {
+  const original: ProductRecord[] = [
+    {
+      id: 'prod_1',
+      name: 'Copper Oxychloride',
+      doseValue: 500,
+      formulation: 'Powder',
+      information: 'Shield',
+      createdAt: 1000,
+      updatedAt: 1000,
+    },
+    {
+      id: 'prod_2',
+      name: 'Humic Liquid',
+      doseValue: 250,
+      formulation: 'Liquid',
+      information: '',
+      category: 'Drip',
+      createdAt: 2000,
+      updatedAt: 2000,
+    },
+  ];
+
+  const edited: ProductRecord = {
+    ...original[0],
+    doseValue: 1500,
+    category: 'Spray',
+    updatedAt: 3000,
+  };
+
+  const next = applyRecordUpdate(original, edited);
+  assert.equal(next.length, 2);
+  assert.equal(formatSmartDose(next[0].doseValue, next[0].formulation), '1.5 KG');
+  assert.equal(next[0].category, 'Spray');
+  assert.equal(next[1].id, 'prod_2');
+});
+
+test('removeRecordById deletes only the targeted item', () => {
+  const list: ProductRecord[] = [
+    {
+      id: 'prod_1',
+      name: 'A',
+      doseValue: 500,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 'prod_2',
+      name: 'B',
+      doseValue: 250,
+      formulation: 'Liquid',
+      information: '',
+      createdAt: 2,
+      updatedAt: 2,
+    },
+  ];
+  const next = removeRecordById(list, 'prod_1');
+  assert.equal(next.length, 1);
+  assert.equal(next[0].id, 'prod_2');
+});
+
+test('partitionProductsByCategory separates Spray, Drip, and old uncategorized items exclusively', () => {
+  const list: ProductRecord[] = [
+    {
+      id: 'p1',
+      name: 'Spray One',
+      doseValue: 500,
+      formulation: 'Powder',
+      information: '',
+      category: 'Spray',
+      createdAt: 100,
+      updatedAt: 100,
+    },
+    {
+      id: 'p2',
+      name: 'Drip One',
+      doseValue: 1000,
+      formulation: 'Liquid',
+      information: '',
+      category: 'Drip',
+      createdAt: 200,
+      updatedAt: 200,
+    },
+    {
+      id: 'p3',
+      name: 'Legacy Product',
+      doseValue: 250,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 50,
+      updatedAt: 50,
+    },
+  ];
+
+  const grouped = partitionProductsByCategory(list);
+  assert.deepEqual(
+    grouped.spray.map((p) => p.id),
+    ['p1']
+  );
+  assert.deepEqual(
+    grouped.drip.map((p) => p.id),
+    ['p2']
+  );
+  assert.deepEqual(
+    grouped.uncategorized.map((p) => p.id),
+    ['p3']
+  );
+});
+
+test('filterAndSortCatalog filters live by name and sorts by az, za, recent_added, recent_used', () => {
+  const list: ProductRecord[] = [
+    {
+      id: 'p_mango',
+      name: 'Mancozeb Plus',
+      doseValue: 500,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 100,
+      updatedAt: 500,
+    },
+    {
+      id: 'p_alpha',
+      name: 'Alpha Shield',
+      doseValue: 250,
+      formulation: 'Liquid',
+      information: '',
+      createdAt: 300,
+      updatedAt: 300,
+    },
+    {
+      id: 'p_zeta',
+      name: 'Zeta Boost',
+      doseValue: 1000,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 200,
+      updatedAt: 900,
+    },
+  ];
+
+  assert.deepEqual(
+    filterAndSortCatalog(list, '  alpha ', 'recent_added').map((p) => p.id),
+    ['p_alpha']
+  );
+  assert.deepEqual(
+    filterAndSortCatalog(list, '', 'az').map((p) => p.id),
+    ['p_alpha', 'p_mango', 'p_zeta']
+  );
+  assert.deepEqual(
+    filterAndSortCatalog(list, '', 'za').map((p) => p.id),
+    ['p_zeta', 'p_mango', 'p_alpha']
+  );
+  assert.deepEqual(
+    filterAndSortCatalog(list, '', 'recent_added').map((p) => p.id),
+    ['p_alpha', 'p_zeta', 'p_mango']
+  );
+  assert.deepEqual(
+    filterAndSortCatalog(list, '', 'recent_used').map((p) => p.id),
+    ['p_zeta', 'p_mango', 'p_alpha']
+  );
+});

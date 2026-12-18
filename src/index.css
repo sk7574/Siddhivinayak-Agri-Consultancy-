@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Playfair Display', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --royal-maroon: #5C0A1E;
+    --deep-emerald: #0B3D2E;
+    --royal-gold: #C9A227;
+    --light-gold: #E8D5A3;
+    --cream-bg: #FFF8EC;
+    --card-white: #FFFFFF;
+    --royal-text: #2B2118;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--cream-bg);
+    color: var(--royal-text);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
