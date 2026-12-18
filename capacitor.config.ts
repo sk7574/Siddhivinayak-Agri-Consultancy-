@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.siddhivinayak.agriconsultancy',
-  appName: 'Siddhivinayak Agri Consultancy',
+  appName: 'Siddhivinayak Consultancy',
   webDir: 'dist',
   plugins: {
     StatusBar: {
