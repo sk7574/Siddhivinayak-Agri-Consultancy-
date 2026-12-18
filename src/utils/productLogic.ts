@@ -141,9 +141,20 @@ export function filterAndSortCatalog(
         return cmp !== 0 ? cmp : b.createdAt - a.createdAt;
       }
       case 'recent_used': {
-        const aUsed = a.lastUsedAt ?? a.updatedAt ?? a.createdAt;
-        const bUsed = b.lastUsedAt ?? b.updatedAt ?? b.createdAt;
-        return bUsed !== aUsed ? bUsed - aUsed : b.createdAt - a.createdAt;
+        const aUsed =
+          typeof a.lastUsedAt === 'number' && Number.isFinite(a.lastUsedAt) && a.lastUsedAt > 0
+            ? a.lastUsedAt
+            : 0;
+        const bUsed =
+          typeof b.lastUsedAt === 'number' && Number.isFinite(b.lastUsedAt) && b.lastUsedAt > 0
+            ? b.lastUsedAt
+            : 0;
+        if (aUsed > 0 && bUsed > 0) {
+          return bUsed !== aUsed ? bUsed - aUsed : b.createdAt - a.createdAt;
+        }
+        if (aUsed > 0) return -1;
+        if (bUsed > 0) return 1;
+        return b.createdAt - a.createdAt;
       }
       case 'recent_added':
       default:

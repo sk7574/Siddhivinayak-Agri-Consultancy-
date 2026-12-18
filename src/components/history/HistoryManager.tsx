@@ -1,10 +1,11 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Download,
   Eye,
   History as HistoryIcon,
+  Search,
   Share2,
   Trash2,
   X,
@@ -17,6 +18,7 @@ import {
 import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   buildDeleteConfirmText,
+  filterHistoryRecords,
   filterValidSelectedIds,
   formatHistoryDate,
   removeHistoryIds,
@@ -36,6 +38,7 @@ type DeleteConfirmation =
 
 export const HistoryManager: React.FC = () => {
   const [items, setItems] = useState<HistoryRecord[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<DeleteConfirmation | null>(null);
@@ -74,14 +77,20 @@ export const HistoryManager: React.FC = () => {
     };
   }, []);
 
-  const allSelected = items.length > 0 && selectedIds.length === items.length;
+  const visibleItems = useMemo(
+    () => filterHistoryRecords(items, searchQuery),
+    [items, searchQuery]
+  );
+
+  const allSelected =
+    visibleItems.length > 0 && visibleItems.every((item) => selectedIds.includes(item.id));
 
   const handleToggleItem = (id: string) => {
     setSelectedIds((prev) => toggleSelectedHistoryId(prev, id));
   };
 
   const handleToggleSelectAll = () => {
-    setSelectedIds((prev) => toggleSelectAllHistory(items, prev.length === items.length && items.length > 0));
+    setSelectedIds(toggleSelectAllHistory(visibleItems, allSelected));
   };
 
   const handleConfirmDelete = async () => {
@@ -176,20 +185,22 @@ export const HistoryManager: React.FC = () => {
 
           {!loading && items.length > 0 && (
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleToggleSelectAll}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#5C0A1E] hover:border-[#C9A227] transition-colors"
-              >
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={() => {}}
-                  aria-label={allSelected ? 'Deselect all schedules' : 'Select all schedules'}
-                  className="h-4 w-4 accent-[#5C0A1E] pointer-events-none"
-                />
-                <span>{allSelected ? 'Deselect All' : 'Select All'}</span>
-              </button>
+              {visibleItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleToggleSelectAll}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#5C0A1E] hover:border-[#C9A227] transition-colors"
+                >
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={() => {}}
+                    aria-label={allSelected ? 'Deselect all schedules' : 'Select all schedules'}
+                    className="h-4 w-4 accent-[#5C0A1E] pointer-events-none"
+                  />
+                  <span>{allSelected ? 'Deselect All' : 'Select All'}</span>
+                </button>
+              )}
 
               {selectedIds.length > 0 && (
                 <button
@@ -204,6 +215,37 @@ export const HistoryManager: React.FC = () => {
             </div>
           )}
         </div>
+
+        {!loading && items.length > 0 && (
+          <div className="mt-4 relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2B2118]/50"
+              aria-hidden="true"
+            />
+            <input
+              id="history-search"
+              data-testid="history-search-input"
+              type="text"
+              enterKeyHint="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by farmer name, category (Spray, Basal Dose, Drip), or date..."
+              aria-label="Search history by farmer name, category, or date"
+              className="min-h-[44px] w-full rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/60 py-2 pl-10 pr-10 text-sm text-[#2B2118] placeholder:text-[#2B2118]/45 focus:border-[#5C0A1E] focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#C9A227]/40"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                data-testid="history-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#2B2118]/60 hover:bg-[#E8D5A3]/50 hover:text-[#2B2118]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
 
         {errorMessage && (
           <div
@@ -272,9 +314,26 @@ export const HistoryManager: React.FC = () => {
             Unshared schedules are never saved.
           </p>
         </section>
+      ) : !loading && visibleItems.length === 0 ? (
+        <section
+          data-testid="history-search-empty"
+          className="rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-8 text-center shadow-sm"
+        >
+          <p className="font-display text-lg font-bold text-[#5C0A1E]">No matching schedules found</p>
+          <p className="mt-1 text-sm text-[#2B2118]/75">
+            Try searching another farmer name, category, or date.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="mt-4 inline-flex min-h-[42px] items-center justify-center rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-4 py-2 text-sm font-semibold text-[#5C0A1E] hover:border-[#C9A227]"
+          >
+            Clear Search
+          </button>
+        </section>
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const isSelected = selectedIds.includes(item.id);
             return (
               <li

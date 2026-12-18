@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {ChevronDown, Plus, Search, X} from 'lucide-react';
+import {Check, ChevronDown, Plus, Search, X} from 'lucide-react';
 import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   filterAndSortCatalog,
@@ -7,11 +7,17 @@ import {
   type ProductRecord,
   type ProductSortFilter,
 } from '../../utils/productLogic';
-import {getScheduleCategoryLabel, type ScheduleCategory} from '../../utils/scheduleLogic';
+import {
+  getScheduleCategoryLabel,
+  isProductInSelectedLines,
+  type ScheduleCategory,
+  type ScheduleLineItem,
+} from '../../utils/scheduleLogic';
 
 interface RoyalProductPickerProps {
   category: ScheduleCategory;
   strictProducts: readonly ProductRecord[];
+  selectedItems?: readonly ScheduleLineItem[];
   loading: boolean;
   triggerLabel: string;
   triggerAriaLabel: string;
@@ -28,6 +34,7 @@ const SORT_OPTIONS: ReadonlyArray<{value: ProductSortFilter; label: string}> = [
 export const RoyalProductPicker: React.FC<RoyalProductPickerProps> = ({
   category,
   strictProducts,
+  selectedItems = [],
   loading,
   triggerLabel,
   triggerAriaLabel,
@@ -186,13 +193,19 @@ export const RoyalProductPicker: React.FC<RoyalProductPickerProps> = ({
                 <ul data-testid="picker-options-list" className="space-y-2">
                   {filteredProducts.map((product) => {
                     const doseText = formatSmartDose(product.doseValue, product.formulation);
+                    const alreadyAdded = isProductInSelectedLines(product, selectedItems);
                     return (
                       <li key={product.id}>
                         <button
                           type="button"
                           data-testid="picker-option-item"
+                          data-already-selected={alreadyAdded ? 'true' : 'false'}
                           onClick={() => handlePick(product)}
-                          className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-3.5 py-2.5 text-left transition-colors hover:border-[#5C0A1E] hover:bg-[#FFF8EC] focus:border-[#5C0A1E] focus:outline-none"
+                          className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus:border-[#5C0A1E] focus:outline-none ${
+                            alreadyAdded
+                              ? 'border-[#0B3D2E]/35 bg-[#0B3D2E]/8 text-[#2B2118]/70 hover:border-[#5C0A1E]/60'
+                              : 'border-[#E8D5A3] bg-[#FFFFFF] hover:border-[#5C0A1E] hover:bg-[#FFF8EC]'
+                          }`}
                         >
                           <span className="min-w-0 flex-1 text-sm font-semibold text-[#2B2118]">
                             {product.name} -{' '}
@@ -204,7 +217,17 @@ export const RoyalProductPicker: React.FC<RoyalProductPickerProps> = ({
                               {doseText}
                             </span>
                           </span>
-                          <Plus className="h-4 w-4 shrink-0 text-[#C9A227]" aria-hidden="true" />
+                          {alreadyAdded ? (
+                            <span
+                              data-testid="picker-option-added-badge"
+                              className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[#0B3D2E]"
+                            >
+                              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                              <span>Added</span>
+                            </span>
+                          ) : (
+                            <Plus className="h-4 w-4 shrink-0 text-[#C9A227]" aria-hidden="true" />
+                          )}
                         </button>
                       </li>
                     );

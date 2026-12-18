@@ -166,6 +166,81 @@ export function updateDateBlockText(
   };
 }
 
+export function normalizeDateComparisonKey(raw: string): string {
+  const normalized = normalizeScheduleDateDisplay(raw).trim().replace(/\s+/g, ' ').toLowerCase();
+  return normalized;
+}
+
+export function isCompleteNormalizedDateInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(trimmed)) return true;
+  if (/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(trimmed)) return true;
+  if (/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}$/.test(trimmed)) return true;
+  return false;
+}
+
+export function findDuplicateDateInDates(
+  dates: readonly ScheduleDateBlock[],
+  excludeDateId: string,
+  candidateRaw: string
+): ScheduleDateBlock | null {
+  const key = normalizeDateComparisonKey(candidateRaw);
+  if (!key) return null;
+  return (
+    dates.find((d) => d.id !== excludeDateId && normalizeDateComparisonKey(d.dateText) === key) ??
+    null
+  );
+}
+
+export function findAnyDuplicateDatePair(
+  dates: readonly ScheduleDateBlock[]
+): {first: ScheduleDateBlock; duplicate: ScheduleDateBlock} | null {
+  const seen = new Map<string, ScheduleDateBlock>();
+  for (const d of dates) {
+    const key = normalizeDateComparisonKey(d.dateText);
+    if (!key) continue;
+    const existing = seen.get(key);
+    if (existing) {
+      return {first: existing, duplicate: d};
+    }
+    seen.set(key, d);
+  }
+  return null;
+}
+
+export function buildDuplicateDateWarningMessage(category: ScheduleCategory | null): string {
+  const label = getScheduleCategoryLabel(category);
+  return `Ye date ${label} me pehle se hai`;
+}
+
+export const DUPLICATE_PRODUCT_WARNING_MESSAGE = 'This Product Is Allready Available In This Date';
+
+function normalizeProductNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function isProductInSelectedLines(
+  product: Pick<ProductRecord, 'id' | 'name'>,
+  lines: readonly ScheduleLineItem[]
+): boolean {
+  const targetNameKey = normalizeProductNameKey(product.name);
+  return lines.some(
+    (item) =>
+      item.sourceId === product.id ||
+      (targetNameKey.length > 0 && normalizeProductNameKey(item.name) === targetNameKey)
+  );
+}
+
+export function isProductAlreadyInDateBlock(
+  dateBlock: ScheduleDateBlock | undefined,
+  channel: ScheduleChannel,
+  product: Pick<ProductRecord, 'id' | 'name'>
+): boolean {
+  if (!dateBlock) return false;
+  return isProductInSelectedLines(product, getDateBlockChannelItems(dateBlock, channel));
+}
+
 export function addProductToDateBlock(
   draft: ScheduleDraft,
   dateId: string,
@@ -173,6 +248,10 @@ export function addProductToDateBlock(
   product: ProductRecord,
   lineId: string
 ): ScheduleDraft {
+  const targetBlock = draft.dates.find((d) => d.id === dateId);
+  if (isProductAlreadyInDateBlock(targetBlock, channel, product)) {
+    return draft;
+  }
   const newLine = createScheduleLineItem(product, lineId);
   return {
     ...draft,
@@ -784,3 +863,38 @@ export function getScheduleCategoryLabel(category: ScheduleCategory | null): str
 export function formatPickerProductLabel(product: ProductRecord): string {
   return `${product.name} - ${formatSmartDose(product.doseValue, product.formulation)}`;
 }
+
+export function collectUsedCatalogIds(draft: ScheduleDraft): {
+  productIds: string[];
+  basalIds: string[];
+} {
+  const productSet = new Set<string>();
+  const basalSet = new Set<string>();
+
+  const sections = getEffectiveCategorySections(draft);
+  for (const sec of sections) {
+    for (const dateBlock of sec.dates) {
+      const items = getDateBlockChannelItems(dateBlock, sec.category);
+      for (const item of items) {
+        if (!item.sourceId) continue;
+        if (sec.category === 'basal') {
+          basalSet.add(item.sourceId);
+        } else {
+          productSet.add(item.sourceId);
+        }
+      }
+    }
+  }
+
+  for (const item of draft.basalDoses) {
+    if (item.sourceId) {
+      basalSet.add(item.sourceId);
+    }
+  }
+
+  return {
+    productIds: Array.from(productSet),
+    basalIds: Array.from(basalSet),
+  };
+}
+

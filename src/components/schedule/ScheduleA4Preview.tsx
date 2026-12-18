@@ -16,6 +16,7 @@ import {
   getScheduleSliderSettings,
   getTemplateImage,
   setScheduleFontPercent,
+  touchCatalogItemsLastUsed,
   updateTemplateHeaderTopPercent,
 } from '../../db/storage';
 import {renderScheduleToA4Canvas} from '../../utils/a4CanvasRenderer';
@@ -25,6 +26,7 @@ import {normalizeHistoryFarmerName} from '../../utils/historyLogic';
 import {DoseWarningDialog} from './DoseWarningDialog';
 import {
   buildHistoryCategoryMetadata,
+  collectUsedCatalogIds,
   commitCurrentCategoryToDraft,
   getDateBlockChannelItems,
   getEffectiveCategorySections,
@@ -230,6 +232,9 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
       scheduleDates: meta.scheduleDates,
       categoryDates: meta.categoryDates,
     });
+
+    const usedCatalog = collectUsedCatalogIds(activeDraft);
+    await touchCatalogItemsLastUsed(usedCatalog.productIds, usedCatalog.basalIds);
   };
 
   const handleShareImage = async () => {

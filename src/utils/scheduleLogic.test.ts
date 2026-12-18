@@ -5,12 +5,17 @@ import {
   addBasalToDraft,
   addNextDateBlock,
   addProductToDateBlock,
+  DUPLICATE_PRODUCT_WARNING_MESSAGE,
+  buildDuplicateDateWarningMessage,
   buildHistoryCategoryMetadata,
   clearAndSwitchScheduleCategory,
+  collectUsedCatalogIds,
   commitCurrentCategoryToDraft,
   createInitialScheduleDraft,
   deleteSavedCategoryFromDraft,
   filterStrictCategoryProducts,
+  findAnyDuplicateDatePair,
+  findDuplicateDateInDates,
   formatCalendarDateForInput,
   formatPickerProductLabel,
   getAllScheduleDatesAcrossDraft,
@@ -22,8 +27,11 @@ import {
   getScheduleZeroOrEmptyDoseIssues,
   hasScheduleCategoryProgress,
   hasUnsavedCategoryProgress,
+  isCompleteNormalizedDateInput,
   isCategorySaved,
   isLineDoseModified,
+  isProductAlreadyInDateBlock,
+  isProductInSelectedLines,
   removeDateBlock,
   removeLineFromDraft,
   resetLineDoseToOriginal,
@@ -414,5 +422,106 @@ test('buildHistoryCategoryMetadata extracts all 3 categories and per-date catego
   assert.deepEqual(meta.scheduleDates, ['18 Dec 2026', '20 Dec 2026', '22 Dec 2026']);
 });
 
+test('collectUsedCatalogIds collects product and basal sourceIds across all saved and active categories', () => {
+  let draft = createInitialScheduleDraft('d_spray', 'spray');
+  draft.farmerName = 'Ramesh';
+  draft = addProductToDateBlock(draft, 'd_spray', 'spray', SAMPLE_SPRAY_POWDER, 'ls1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'd_drip');
+  draft = addProductToDateBlock(draft, 'd_drip', 'drip', SAMPLE_DRIP_LIQUID, 'ld1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'd_basal');
+  draft = addProductToDateBlock(draft, 'd_basal', 'basal', SAMPLE_BASAL, 'lb1');
+
+  const used = collectUsedCatalogIds(draft);
+  assert.deepEqual(used.productIds.sort(), ['prod_1', 'prod_2']);
+  assert.deepEqual(used.basalIds, ['basal_1']);
+});
+
+test('duplicate date detection blocks same date within same category across formats while allowing same date in different categories', () => {
+  let draft = createInitialScheduleDraft('d1', 'spray');
+  draft.farmerName = 'Ramesh';
+  draft = updateDateBlockText(draft, 'd1', '19 Jun 2026');
+  draft = addNextDateBlock(draft, 'd2');
+
+  // Empty strings never count as duplicates
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', ''), null);
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '   '), null);
+
+  // Equivalent dates in different formats inside Spray ARE duplicates
+  assert.equal(isCompleteNormalizedDateInput('19/06/2026'), true);
+  assert.equal(isCompleteNormalizedDateInput('19/06'), false);
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '19/06/2026')?.id, 'd1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '2026-06-19')?.id, 'd1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '19-06-2026')?.id, 'd1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '19 Jun 2026')?.id, 'd1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '20/06/2026'), null);
+
+  // Editing an existing date block to match another existing date in same category is detected
+  draft = updateDateBlockText(draft, 'd2', '20 Jun 2026');
+  assert.equal(findAnyDuplicateDatePair(draft.dates), null);
+  assert.equal(findDuplicateDateInDates(draft.dates, 'd2', '19/06/2026')?.id, 'd1');
+
+  // Warning messages match exact category names
+  assert.equal(buildDuplicateDateWarningMessage('spray'), 'Ye date Spray me pehle se hai');
+  assert.equal(buildDuplicateDateWarningMessage('basal'), 'Ye date Basal Dose me pehle se hai');
+  assert.equal(buildDuplicateDateWarningMessage('drip'), 'Ye date Drip me pehle se hai');
+
+  // Save Spray and switch to Basal Dose -> same 19/06/2026 is allowed in Basal Dose and Drip
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'b1', '19/06/2026'), null);
+  draft = updateDateBlockText(draft, 'b1', '19 Jun 2026');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'dr1');
+  assert.equal(findDuplicateDateInDates(draft.dates, 'dr1', '19/06/2026'), null);
+});
+
+test('duplicate product rule blocks same product in same date while allowing it on next date and other categories', () => {
+  const humic: ProductRecord = {
+    id: 'prod_humic',
+    name: 'Humic Acid',
+    doseValue: 500,
+    formulation: 'Liquid',
+    information: '',
+    category: 'Spray',
+    createdAt: 100,
+    updatedAt: 100,
+  };
+
+  assert.equal(DUPLICATE_PRODUCT_WARNING_MESSAGE, 'This Product Is Allready Available In This Date');
+
+  let draft = createInitialScheduleDraft('d1', 'spray');
+  draft = updateDateBlockText(draft, 'd1', '19 Jun 2026');
+  draft = addProductToDateBlock(draft, 'd1', 'spray', humic, 'l1');
+  assert.equal(draft.dates[0].sprayProducts.length, 1);
+  assert.equal(isProductAlreadyInDateBlock(draft.dates[0], 'spray', humic), true);
+  assert.equal(isProductInSelectedLines(humic, draft.dates[0].sprayProducts), true);
+
+  // Trying to add Humic Acid again on same date d1 is strictly blocked
+  draft = addProductToDateBlock(draft, 'd1', 'spray', humic, 'l2');
+  assert.equal(draft.dates[0].sprayProducts.length, 1);
+
+  // Even a different ID with exact same name on same date is blocked
+  draft = addProductToDateBlock(
+    draft,
+    'd1',
+    'spray',
+    {...humic, id: 'prod_humic_dup', name: ' humic acid '},
+    'l3'
+  );
+  assert.equal(draft.dates[0].sprayProducts.length, 1);
+
+  // Adding Humic Acid on next date d2 IS allowed
+  draft = addNextDateBlock(draft, 'd2');
+  draft = updateDateBlockText(draft, 'd2', '26 Jun 2026');
+  assert.equal(isProductAlreadyInDateBlock(draft.dates[1], 'spray', humic), false);
+  draft = addProductToDateBlock(draft, 'd2', 'spray', humic, 'l4');
+  assert.equal(draft.dates[1].sprayProducts.length, 1);
+
+  // Adding same product name in another category (Basal / Drip) IS allowed
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'dr1');
+  draft = addProductToDateBlock(draft, 'dr1', 'drip', {...humic, category: 'Drip'}, 'ldr1');
+  assert.equal(draft.dates[0].dripProducts.length, 1);
+});
 
 

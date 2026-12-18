@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDeleteConfirmText,
+  filterHistoryRecords,
   filterValidSelectedIds,
   formatHistoryDate,
   normalizeHistoryFarmerName,
@@ -69,3 +70,47 @@ test('formatHistoryDate and buildDeleteConfirmText format readable labels', () =
   );
   assert.equal(buildDeleteConfirmText(3), 'Delete 3 selected schedules from History?');
 });
+
+test('filterHistoryRecords filters by farmer name, Marathi name, category, and dates and restores all when cleared', () => {
+  const r1: HistoryRecord = {
+    ...makeRecord('h1', 'Ramesh Patil'),
+    sharedAt: new Date(2026, 11, 18, 10, 30).getTime(),
+    category: 'spray',
+    categories: ['spray', 'basal'],
+    scheduleDates: ['20 Jun 2026'],
+    categoryDates: [
+      {category: 'spray', date: '20 Jun 2026'},
+      {category: 'basal', date: '22 Jun 2026'},
+    ],
+  };
+  const r2: HistoryRecord = {
+    ...makeRecord('h2', 'रमेश पाटील'),
+    sharedAt: new Date(2026, 5, 5, 9, 15).getTime(),
+    category: 'drip',
+    categories: ['drip'],
+    scheduleDates: ['09 Jul 2026'],
+    categoryDates: [{category: 'drip', date: '09 Jul 2026'}],
+  };
+  const list = [r1, r2];
+
+  // Empty/whitespace returns all records
+  assert.deepEqual(filterHistoryRecords(list, '').map((i) => i.id), ['h1', 'h2']);
+  assert.deepEqual(filterHistoryRecords(list, '   ').map((i) => i.id), ['h1', 'h2']);
+
+  // Farmer name (English & Marathi)
+  assert.deepEqual(filterHistoryRecords(list, 'ramesh').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, 'रमेश').map((i) => i.id), ['h2']);
+
+  // Category matching (Spray, Basal Dose, Drip)
+  assert.deepEqual(filterHistoryRecords(list, 'Spray').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, 'basal dose').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, 'drip').map((i) => i.id), ['h2']);
+
+  // Schedule date & shared date matching (named & numeric DD/MM/YYYY)
+  assert.deepEqual(filterHistoryRecords(list, '22 Jun').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, '20/06/2026').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, '18 Dec 2026').map((i) => i.id), ['h1']);
+  assert.deepEqual(filterHistoryRecords(list, '09 Jul').map((i) => i.id), ['h2']);
+  assert.deepEqual(filterHistoryRecords(list, '05/06/2026').map((i) => i.id), ['h2']);
+});
+

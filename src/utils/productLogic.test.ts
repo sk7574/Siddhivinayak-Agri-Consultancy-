@@ -242,6 +242,7 @@ test('filterAndSortCatalog filters live by name and sorts by az, za, recent_adde
       doseValue: 500,
       formulation: 'Powder',
       information: '',
+      lastUsedAt: 1200,
       createdAt: 100,
       updatedAt: 500,
     },
@@ -252,7 +253,7 @@ test('filterAndSortCatalog filters live by name and sorts by az, za, recent_adde
       formulation: 'Liquid',
       information: '',
       createdAt: 300,
-      updatedAt: 300,
+      updatedAt: 9999,
     },
     {
       id: 'p_zeta',
@@ -260,8 +261,18 @@ test('filterAndSortCatalog filters live by name and sorts by az, za, recent_adde
       doseValue: 1000,
       formulation: 'Powder',
       information: '',
+      lastUsedAt: 2500,
       createdAt: 200,
-      updatedAt: 900,
+      updatedAt: 200,
+    },
+    {
+      id: 'p_unused_old',
+      name: 'Legacy Copper',
+      doseValue: 100,
+      formulation: 'Powder',
+      information: '',
+      createdAt: 50,
+      updatedAt: 50,
     },
   ];
 
@@ -271,18 +282,20 @@ test('filterAndSortCatalog filters live by name and sorts by az, za, recent_adde
   );
   assert.deepEqual(
     filterAndSortCatalog(list, '', 'az').map((p) => p.id),
-    ['p_alpha', 'p_mango', 'p_zeta']
+    ['p_alpha', 'p_unused_old', 'p_mango', 'p_zeta']
   );
   assert.deepEqual(
     filterAndSortCatalog(list, '', 'za').map((p) => p.id),
-    ['p_zeta', 'p_mango', 'p_alpha']
+    ['p_zeta', 'p_mango', 'p_unused_old', 'p_alpha']
   );
   assert.deepEqual(
     filterAndSortCatalog(list, '', 'recent_added').map((p) => p.id),
-    ['p_alpha', 'p_zeta', 'p_mango']
+    ['p_alpha', 'p_zeta', 'p_mango', 'p_unused_old']
   );
+  // Real recent_used: Zeta (2500) -> Mango (1200) -> unused items sorted by createdAt desc (Alpha 300 -> Legacy 50)
   assert.deepEqual(
     filterAndSortCatalog(list, '', 'recent_used').map((p) => p.id),
-    ['p_zeta', 'p_mango', 'p_alpha']
+    ['p_zeta', 'p_mango', 'p_alpha', 'p_unused_old']
   );
 });
+

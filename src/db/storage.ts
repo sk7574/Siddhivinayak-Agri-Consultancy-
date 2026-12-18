@@ -441,6 +441,56 @@ export async function deleteBasalDose(id: string): Promise<void> {
   emitDataUpdated();
 }
 
+let lastUsageTimestamp = 0;
+
+export function nextUsageTimestamp(): number {
+  const now = Date.now();
+  lastUsageTimestamp = now > lastUsageTimestamp ? now : lastUsageTimestamp + 1;
+  return lastUsageTimestamp;
+}
+
+export async function touchCatalogItemsLastUsed(
+  productIds: readonly string[],
+  basalIds: readonly string[] = []
+): Promise<number> {
+  const uniqueProductIds = Array.from(new Set(productIds.filter((id) => id.trim().length > 0)));
+  const uniqueBasalIds = Array.from(new Set(basalIds.filter((id) => id.trim().length > 0)));
+
+  if (uniqueProductIds.length === 0 && uniqueBasalIds.length === 0) {
+    return 0;
+  }
+
+  const timestamp = nextUsageTimestamp();
+  let changed = false;
+
+  if (uniqueProductIds.length > 0) {
+    const allProducts = await idbGetAll<ProductRecord>(STORE_PRODUCTS);
+    const targetSet = new Set(uniqueProductIds);
+    for (const item of allProducts) {
+      if (targetSet.has(item.id)) {
+        await idbPutRecord(STORE_PRODUCTS, {...item, lastUsedAt: timestamp});
+        changed = true;
+      }
+    }
+  }
+
+  if (uniqueBasalIds.length > 0) {
+    const allBasal = await idbGetAll<ProductRecord>(STORE_BASAL_DOSES);
+    const targetSet = new Set(uniqueBasalIds);
+    for (const item of allBasal) {
+      if (targetSet.has(item.id)) {
+        await idbPutRecord(STORE_BASAL_DOSES, {...item, lastUsedAt: timestamp});
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    emitDataUpdated();
+  }
+  return timestamp;
+}
+
 export async function getTemplateImage(): Promise<TemplateRecord | null> {
   return idbGet<TemplateRecord>(STORE_TEMPLATE, TEMPLATE_KEY);
 }

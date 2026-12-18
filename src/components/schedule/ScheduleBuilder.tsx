@@ -17,21 +17,27 @@ import {DoseWarningDialog} from './DoseWarningDialog';
 import {RoyalProductPicker} from './RoyalProductPicker';
 import {ScheduleA4Preview} from './ScheduleA4Preview';
 import {
+  DATA_UPDATED_EVENT,
   clearActiveScheduleDraft,
   getAllBasalDoses,
   getAllProducts,
   loadActiveScheduleDraft,
   saveActiveScheduleDraft,
+  touchCatalogItemsLastUsed,
 } from '../../db/storage';
 import {formatSmartDose, type ProductRecord} from '../../utils/productLogic';
 import {
+  DUPLICATE_PRODUCT_WARNING_MESSAGE,
   addNextDateBlock,
   addProductToDateBlock,
+  buildDuplicateDateWarningMessage,
   clearAndSwitchScheduleCategory,
   commitCurrentCategoryToDraft,
   createInitialScheduleDraft,
   deleteSavedCategoryFromDraft,
   filterStrictCategoryProducts,
+  findAnyDuplicateDatePair,
+  findDuplicateDateInDates,
   formatCalendarDateForInput,
   getDateBlockChannelItems,
   getEffectiveCategorySections,
@@ -41,8 +47,10 @@ import {
   getScheduleZeroOrEmptyDoseIssues,
   hasUnsavedCategoryProgress,
   isCategorySaved,
+  isCompleteNormalizedDateInput,
   isLineDoseModified,
   isLineDoseValid,
+  isProductAlreadyInDateBlock,
   normalizeScheduleDateDisplay,
   removeDateBlock,
   removeLineFromDraft,
@@ -151,15 +159,23 @@ export const ScheduleBuilder: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [doseWarnings, setDoseWarnings] = useState<ScheduleDoseIssue[]>([]);
+  const [duplicateDateWarning, setDuplicateDateWarning] = useState<string | null>(null);
+  const [duplicateProductWarning, setDuplicateProductWarning] = useState<string | null>(null);
   const [pendingCategorySwitch, setPendingCategorySwitch] = useState<ScheduleCategory | null>(null);
   const [pendingSectionDelete, setPendingSectionDelete] = useState<ScheduleCategory | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const editStartDateRef = useRef<Record<string, string>>({});
 
   useBackNavigationLayer(mode === 'preview', () => setMode('edit'));
   useBackNavigationLayer(pendingCategorySwitch !== null, () => setPendingCategorySwitch(null));
   useBackNavigationLayer(pendingSectionDelete !== null, () => setPendingSectionDelete(null));
   useBackNavigationLayer(confirmClearAll, () => setConfirmClearAll(false));
   useBackNavigationLayer(doseWarnings.length > 0, () => setDoseWarnings([]));
+  useBackNavigationLayer(duplicateDateWarning !== null, () => setDuplicateDateWarning(null));
+  useBackNavigationLayer(
+    duplicateProductWarning !== null,
+    () => setDuplicateProductWarning(null)
+  );
 
   useEffect(() => {
     saveActiveScheduleDraft(draft);
@@ -188,8 +204,13 @@ export const ScheduleBuilder: React.FC = () => {
       }
     };
     void loadCatalogs();
+    const handleDataUpdated = () => {
+      void loadCatalogs();
+    };
+    window.addEventListener(DATA_UPDATED_EVENT, handleDataUpdated);
     return () => {
       active = false;
+      window.removeEventListener(DATA_UPDATED_EVENT, handleDataUpdated);
     };
   }, []);
 
@@ -207,6 +228,11 @@ export const ScheduleBuilder: React.FC = () => {
 
   const confirmSaveAndSwitch = () => {
     if (!pendingCategorySwitch) return;
+    if (findAnyDuplicateDatePair(draft.dates)) {
+      setPendingCategorySwitch(null);
+      setDuplicateDateWarning(buildDuplicateDateWarningMessage(draft.category));
+      return;
+    }
     const doseIssues = getScheduleZeroOrEmptyDoseIssues(draft, {scope: 'all'});
     if (doseIssues.length > 0) {
       setPendingCategorySwitch(null);
@@ -244,6 +270,11 @@ export const ScheduleBuilder: React.FC = () => {
   };
 
   const handleOpenPreview = () => {
+    if (findAnyDuplicateDatePair(draft.dates)) {
+      setDuplicateDateWarning(buildDuplicateDateWarningMessage(draft.category));
+      setMode('edit');
+      return;
+    }
     const doseIssues = getScheduleZeroOrEmptyDoseIssues(draft, {scope: 'all'});
     if (doseIssues.length > 0) {
       setDoseWarnings(doseIssues);
@@ -262,9 +293,31 @@ export const ScheduleBuilder: React.FC = () => {
 
   const handleSelectDateProduct = (dateId: string, product: ProductRecord) => {
     if (!draft.category) return;
+    const category = draft.category;
+    const targetBlock = draft.dates.find((d) => d.id === dateId);
+    if (isProductAlreadyInDateBlock(targetBlock, category, product)) {
+      setDuplicateProductWarning(DUPLICATE_PRODUCT_WARNING_MESSAGE);
+      return;
+    }
     setDraft((prev) =>
-      addProductToDateBlock(prev, dateId, draft.category!, product, nextId('line'))
+      addProductToDateBlock(prev, dateId, category, product, nextId('line'))
     );
+    const optimisticTs = Date.now();
+    if (category === 'basal') {
+      setBasalDoses((prev) =>
+        prev.map((item) =>
+          item.id === product.id ? {...item, lastUsedAt: optimisticTs} : item
+        )
+      );
+      void touchCatalogItemsLastUsed([], [product.id]);
+    } else {
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === product.id ? {...item, lastUsedAt: optimisticTs} : item
+        )
+      );
+      void touchCatalogItemsLastUsed([product.id], []);
+    }
   };
 
   const handleDoseChange = (scope: LineScope, lineId: string, raw: string) => {
@@ -644,14 +697,56 @@ export const ScheduleBuilder: React.FC = () => {
                             id={`date-text-${dateBlock.id}`}
                             type="text"
                             value={dateBlock.dateText}
-                            onChange={(e) =>
+                            onFocus={() => {
+                              editStartDateRef.current[dateBlock.id] = dateBlock.dateText;
+                            }}
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              if (
+                                isCompleteNormalizedDateInput(rawVal) &&
+                                findDuplicateDateInDates(draft.dates, dateBlock.id, rawVal)
+                              ) {
+                                const fallbackVal = editStartDateRef.current[dateBlock.id] ?? '';
+                                const safeFallback = findDuplicateDateInDates(
+                                  draft.dates,
+                                  dateBlock.id,
+                                  fallbackVal
+                                )
+                                  ? ''
+                                  : fallbackVal;
+                                setDraft((prev) =>
+                                  updateDateBlockText(prev, dateBlock.id, safeFallback)
+                                );
+                                setDuplicateDateWarning(
+                                  buildDuplicateDateWarningMessage(draft.category)
+                                );
+                                return;
+                              }
                               setDraft((prev) =>
-                                updateDateBlockText(prev, dateBlock.id, e.target.value)
-                              )
-                            }
+                                updateDateBlockText(prev, dateBlock.id, rawVal)
+                              );
+                            }}
                             onBlur={(e) => {
                               const formatted = normalizeScheduleDateDisplay(e.target.value);
+                              if (findDuplicateDateInDates(draft.dates, dateBlock.id, formatted)) {
+                                const fallbackVal = editStartDateRef.current[dateBlock.id] ?? '';
+                                const safeFallback = findDuplicateDateInDates(
+                                  draft.dates,
+                                  dateBlock.id,
+                                  fallbackVal
+                                )
+                                  ? ''
+                                  : fallbackVal;
+                                setDraft((prev) =>
+                                  updateDateBlockText(prev, dateBlock.id, safeFallback)
+                                );
+                                setDuplicateDateWarning(
+                                  buildDuplicateDateWarningMessage(draft.category)
+                                );
+                                return;
+                              }
                               if (formatted !== e.target.value) {
+                                editStartDateRef.current[dateBlock.id] = formatted;
                                 setDraft((prev) =>
                                   updateDateBlockText(prev, dateBlock.id, formatted)
                                 );
@@ -673,12 +768,19 @@ export const ScheduleBuilder: React.FC = () => {
                               aria-label={`Pick calendar date for Date ${index + 1}`}
                               onChange={(e) => {
                                 if (e.target.value) {
+                                  const formatted = formatCalendarDateForInput(e.target.value);
+                                  if (
+                                    findDuplicateDateInDates(draft.dates, dateBlock.id, formatted)
+                                  ) {
+                                    e.target.value = '';
+                                    setDuplicateDateWarning(
+                                      buildDuplicateDateWarningMessage(draft.category)
+                                    );
+                                    return;
+                                  }
+                                  editStartDateRef.current[dateBlock.id] = formatted;
                                   setDraft((prev) =>
-                                    updateDateBlockText(
-                                      prev,
-                                      dateBlock.id,
-                                      formatCalendarDateForInput(e.target.value)
-                                    )
+                                    updateDateBlockText(prev, dateBlock.id, formatted)
                                   );
                                 }
                               }}
@@ -719,6 +821,7 @@ export const ScheduleBuilder: React.FC = () => {
                           <RoyalProductPicker
                             category={draft.category!}
                             strictProducts={strictCategoryProducts}
+                            selectedItems={dateItems}
                             loading={loadingCatalog}
                             triggerLabel={pickerTriggerLabel}
                             triggerAriaLabel={`Add ${getScheduleCategoryLabel(draft.category)} product for Date ${index + 1}`}
@@ -766,7 +869,13 @@ export const ScheduleBuilder: React.FC = () => {
                 <div>
                   <button
                     type="button"
-                    onClick={() => setDraft((prev) => addNextDateBlock(prev, nextId('date')))}
+                    onClick={() => {
+                      if (findAnyDuplicateDatePair(draft.dates)) {
+                        setDuplicateDateWarning(buildDuplicateDateWarningMessage(draft.category));
+                        return;
+                      }
+                      setDraft((prev) => addNextDateBlock(prev, nextId('date')));
+                    }}
                     className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0B3D2E] px-6 py-3 text-sm font-semibold text-[#FFF8EC] shadow-sm transition-colors hover:bg-[#0B3D2E]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A227]"
                   >
                     <CalendarPlus className="h-4 w-4 shrink-0" />
@@ -981,6 +1090,88 @@ export const ScheduleBuilder: React.FC = () => {
       )}
 
       <DoseWarningDialog issues={doseWarnings} onClose={() => setDoseWarnings([])} />
+
+      {/* Duplicate Date Warning Dialog */}
+      {duplicateDateWarning && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-date-warning-title"
+          data-testid="duplicate-date-warning-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5C0A1E]" />
+              <div className="min-w-0">
+                <h3
+                  id="duplicate-date-warning-title"
+                  className="font-display text-lg font-bold text-[#5C0A1E]"
+                >
+                  Duplicate Date Warning
+                </h3>
+                <p
+                  data-testid="duplicate-date-warning-message"
+                  className="mt-2 text-sm font-semibold text-[#5C0A1E]"
+                >
+                  {duplicateDateWarning}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                data-testid="duplicate-date-warning-ok"
+                onClick={() => setDuplicateDateWarning(null)}
+                className="min-h-[44px] w-full sm:w-auto rounded-xl bg-[#5C0A1E] px-5 py-2.5 text-sm font-bold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A227]"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Duplicate Product Warning Dialog */}
+      {duplicateProductWarning && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-product-warning-title"
+          data-testid="duplicate-product-warning-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5C0A1E]" />
+              <div className="min-w-0">
+                <h3
+                  id="duplicate-product-warning-title"
+                  className="font-display text-lg font-bold text-[#5C0A1E]"
+                >
+                  Duplicate Product Warning
+                </h3>
+                <p
+                  data-testid="duplicate-product-warning-message"
+                  className="mt-2 text-sm font-semibold text-[#5C0A1E]"
+                >
+                  {duplicateProductWarning}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                data-testid="duplicate-product-warning-ok"
+                onClick={() => setDuplicateProductWarning(null)}
+                className="min-h-[44px] w-full sm:w-auto rounded-xl bg-[#5C0A1E] px-5 py-2.5 text-sm font-bold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A227]"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

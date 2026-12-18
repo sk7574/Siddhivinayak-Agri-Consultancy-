@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Package, Plus, Sprout, X} from 'lucide-react';
 import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
+  DATA_UPDATED_EVENT,
   addBasalDose,
   addProduct,
   deleteBasalDose,
@@ -101,22 +102,28 @@ export const ProductsTab: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getAllProducts(), getAllBasalDoses()])
-      .then(([loadedProducts, loadedBasal]) => {
-        if (active) {
-          setProducts(loadedProducts);
-          setBasalDoses(loadedBasal);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setLoadError('Unable to load saved items from device storage.');
-          setLoading(false);
-        }
-      });
+    const loadCatalogs = () => {
+      Promise.all([getAllProducts(), getAllBasalDoses()])
+        .then(([loadedProducts, loadedBasal]) => {
+          if (active) {
+            setProducts(loadedProducts);
+            setBasalDoses(loadedBasal);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setLoadError('Unable to load saved items from device storage.');
+            setLoading(false);
+          }
+        });
+    };
+
+    loadCatalogs();
+    window.addEventListener(DATA_UPDATED_EVENT, loadCatalogs);
     return () => {
       active = false;
+      window.removeEventListener(DATA_UPDATED_EVENT, loadCatalogs);
     };
   }, []);
 
