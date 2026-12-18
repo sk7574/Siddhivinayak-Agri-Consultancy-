@@ -26,11 +26,14 @@ import {
   toggleSelectedHistoryId,
   type HistoryRecord,
 } from '../../utils/historyLogic';
+import {shareOrDownloadFile} from '../../utils/exportFile';
 import {
-  dataUrlToPngFile,
-  downloadImageBlob,
-  shareScheduleImageFile,
-} from '../../utils/shareImage';
+  SCHEDULE_SHARE_TOAST,
+  formatDownloadToast,
+  formatHistoryDeleteToast,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 
 type DeleteConfirmation =
   | {mode: 'single'; item: HistoryRecord}
@@ -52,6 +55,15 @@ export const HistoryManager: React.FC = () => {
   useBackNavigationLayer(confirmDelete !== null, () => {
     if (!isDeleting) setConfirmDelete(null);
   });
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [confirmDelete]);
 
   useEffect(() => {
     let active = true;
@@ -107,24 +119,24 @@ export const HistoryManager: React.FC = () => {
         if (viewingItem?.id === confirmDelete.item.id) {
           setViewingItem(null);
         }
-        setStatusMessage(`Deleted schedule for ${confirmDelete.item.farmerName}.`);
+        setConfirmDelete(null);
+        showSuccessToast(formatHistoryDeleteToast(1));
       } else {
+        const deletedCount = confirmDelete.ids.length;
         await deleteHistoryEntries(confirmDelete.ids);
         const remaining = removeHistoryIds(items, confirmDelete.ids);
         setItems(remaining);
-        setSelectedIds((prev) => filterValidSelectedIds(prev, remaining));
+        setSelectedIds([]);
         if (viewingItem && confirmDelete.ids.includes(viewingItem.id)) {
           setViewingItem(null);
         }
-        setStatusMessage(
-          `Deleted ${confirmDelete.ids.length} ${
-            confirmDelete.ids.length === 1 ? 'schedule' : 'schedules'
-          } from History.`
-        );
+        setConfirmDelete(null);
+        showSuccessToast(formatHistoryDeleteToast(deletedCount));
       }
-      setConfirmDelete(null);
     } catch {
-      setErrorMessage('Unable to delete selected history item(s). Please try again.');
+      const msg = 'Unable to delete selected history item(s). Please try again.';
+      setErrorMessage(msg);
+      showErrorToast(msg);
     } finally {
       setIsDeleting(false);
     }
@@ -136,31 +148,55 @@ export const HistoryManager: React.FC = () => {
     setStatusMessage('');
     setModalSharing(true);
     try {
-      const file = await dataUrlToPngFile(item.imageDataUrl, item.fileName);
-      const {outcome} = await shareScheduleImageFile(file);
+      const {outcome} = await shareOrDownloadFile(item.fileName, item.imageDataUrl, 'image/png', {
+        mode: 'share',
+        title: item.fileName,
+        text: `${item.farmerName} A4 Schedule`,
+      });
       if (outcome === 'shared') {
         setStatusMessage(`Re-shared A4 image for ${item.farmerName}.`);
+        showSuccessToast(SCHEDULE_SHARE_TOAST);
       } else if (outcome === 'downloaded-fallback') {
         setStatusMessage(
           `Direct share sheet unavailable on this browser. Downloaded image for ${item.farmerName}.`
         );
+        showSuccessToast(SCHEDULE_SHARE_TOAST);
       }
-    } catch {
-      setErrorMessage('Could not re-share the schedule image.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message ? err.message : 'Could not re-share the schedule image.';
+      setErrorMessage(msg);
+      showErrorToast(msg);
     } finally {
       setModalSharing(false);
     }
   };
 
   const handleReDownload = async (item: HistoryRecord) => {
+    if (modalSharing) return;
     setErrorMessage('');
     setStatusMessage('');
+    setModalSharing(true);
     try {
-      const file = await dataUrlToPngFile(item.imageDataUrl, item.fileName);
-      downloadImageBlob(file, item.fileName);
-      setStatusMessage(`Downloaded ${item.fileName}.`);
-    } catch {
-      setErrorMessage('Could not download the schedule image.');
+      const {outcome} = await shareOrDownloadFile(item.fileName, item.imageDataUrl, 'image/png', {
+        mode: 'download',
+        title: item.fileName,
+        text: `${item.farmerName} A4 Schedule`,
+      });
+      if (outcome === 'downloaded') {
+        setStatusMessage(`Downloaded ${item.fileName}.`);
+        showSuccessToast(formatDownloadToast(item.fileName));
+      } else if (outcome === 'shared') {
+        setStatusMessage(`Opened share/save options for ${item.fileName}.`);
+        showSuccessToast(formatDownloadToast(item.fileName));
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message ? err.message : 'Could not download the schedule image.';
+      setErrorMessage(msg);
+      showErrorToast(msg);
+    } finally {
+      setModalSharing(false);
     }
   };
 
@@ -205,7 +241,11 @@ export const HistoryManager: React.FC = () => {
               {selectedIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setConfirmDelete({mode: 'multi', ids: selectedIds})}
+                  data-testid="history-multi-delete-button"
+                  onClick={() => {
+                    if (selectedIds.length === 0) return;
+                    setConfirmDelete({mode: 'multi', ids: selectedIds});
+                  }}
                   className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#5C0A1E] px-4 py-2 text-xs sm:text-sm font-semibold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 transition-colors"
                 >
                   <Trash2 className="h-4 w-4 shrink-0" />
@@ -260,47 +300,11 @@ export const HistoryManager: React.FC = () => {
         {statusMessage && (
           <div
             role="status"
+            data-testid="history-status-message"
             className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#0B3D2E]/25 bg-[#0B3D2E]/10 px-4 py-3 text-sm text-[#0B3D2E]"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{statusMessage}</span>
-          </div>
-        )}
-
-        {/* Delete Confirmation Prompt */}
-        {confirmDelete && (
-          <div
-            role="alertdialog"
-            aria-labelledby="history-delete-confirm-text"
-            className="mt-4 rounded-xl border-2 border-[#5C0A1E]/40 bg-[#FFF8EC] p-4"
-          >
-            <p id="history-delete-confirm-text" className="text-sm font-semibold text-[#5C0A1E]">
-              {confirmDelete.mode === 'single'
-                ? buildDeleteConfirmText(1, confirmDelete.item.farmerName)
-                : buildDeleteConfirmText(confirmDelete.ids.length)}
-            </p>
-            <p className="mt-1 text-xs text-[#2B2118]/75">
-              This removes the saved image record from History permanently.
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleConfirmDelete()}
-                disabled={isDeleting}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#5C0A1E] px-4 py-2 text-xs sm:text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90 disabled:opacity-50"
-              >
-                <Trash2 className="h-4 w-4 shrink-0" />
-                <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(null)}
-                disabled={isDeleting}
-                className="inline-flex min-h-[42px] items-center rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-xs sm:text-sm font-semibold text-[#2B2118] hover:border-[#5C0A1E]/40"
-              >
-                Cancel
-              </button>
-            </div>
           </div>
         )}
       </section>
@@ -417,9 +421,9 @@ export const HistoryManager: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="history-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/80 p-3 sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/80 modal-safe"
         >
-          <div className="flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-2xl border-2 border-[#C9A227] bg-[#FFF8EC] shadow-xl overflow-hidden">
+          <div className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl border-2 border-[#C9A227] bg-[#FFF8EC] shadow-xl overflow-hidden">
             <div className="flex items-center justify-between gap-3 bg-[#5C0A1E] px-4 py-3 text-[#FFF8EC]">
               <div className="min-w-0">
                 <h3 id="history-modal-title" className="font-display text-base sm:text-lg font-bold truncate">
@@ -463,10 +467,21 @@ export const HistoryManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleReDownload(viewingItem)}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90"
+                  disabled={modalSharing}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90 disabled:opacity-50"
                 >
                   <Download className="h-4 w-4 shrink-0" />
                   <span>Download</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="history-modal-delete"
+                  onClick={() => setConfirmDelete({mode: 'single', item: viewingItem})}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#5C0A1E]/35 bg-[#FFF8EC] px-4 py-2 text-sm font-semibold text-[#5C0A1E] hover:bg-[#5C0A1E] hover:text-[#FFF8EC] transition-colors"
+                >
+                  <Trash2 className="h-4 w-4 shrink-0" />
+                  <span>Delete</span>
                 </button>
               </div>
 
@@ -476,6 +491,64 @@ export const HistoryManager: React.FC = () => {
                 className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E8D5A3] bg-[#FFF8EC] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:border-[#5C0A1E]/40"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Fixed Delete Confirmation Modal (above View & Share + bottom nav) */}
+      {confirmDelete && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="history-delete-confirm-text"
+          data-testid="history-delete-confirm-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) {
+              setConfirmDelete(null);
+            }
+          }}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#2B2118]/65 modal-safe"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#C9A227] bg-[#FFF8EC] p-6 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#5C0A1E]" />
+              <div className="min-w-0">
+                <h3
+                  id="history-delete-confirm-text"
+                  data-testid="history-delete-confirm-message"
+                  className="font-display text-base sm:text-lg font-bold text-[#5C0A1E] break-words"
+                >
+                  {confirmDelete.mode === 'single'
+                    ? buildDeleteConfirmText(1, confirmDelete.item.farmerName)
+                    : buildDeleteConfirmText(confirmDelete.ids.length)}
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed text-[#2B2118]/80">
+                  This removes the saved image record from History permanently.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center gap-3">
+              <button
+                type="button"
+                data-testid="history-delete-cancel-btn"
+                onClick={() => setConfirmDelete(null)}
+                disabled={isDeleting}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:border-[#5C0A1E]/40 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="history-delete-confirm-btn"
+                onClick={() => void handleConfirmDelete()}
+                disabled={isDeleting}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
               </button>
             </div>
           </div>

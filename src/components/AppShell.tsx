@@ -46,7 +46,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Desktop Sidebar Navigation — Exact 5 Tabs */}
       <aside
         aria-label="Primary navigation"
-        className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-dvh bg-[#5C0A1E] border-r-2 border-[#C9A227] text-[#FFF8EC]"
+        className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-dvh bg-[#5C0A1E] border-r-2 border-[#C9A227] text-[#FFF8EC] pt-safe pb-safe"
       >
         <div className="flex h-14 items-center justify-center border-b-2 border-[#C9A227] px-4">
           <span className="font-display text-sm font-bold tracking-wide text-[#E8D5A3] truncate">
@@ -86,14 +86,16 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           data-testid="app-header"
-          className="sticky top-0 z-30 flex h-14 w-full items-center justify-center bg-[#5C0A1E] border-b-2 border-[#C9A227] px-4 shadow-sm"
+          className="sticky top-0 z-30 w-full bg-[#5C0A1E] border-b-2 border-[#C9A227] pt-safe px-safe-only shadow-sm"
         >
-          <h1 className="font-display text-base sm:text-lg font-bold text-center text-[#FFF8EC] tracking-tight truncate">
-            {HEADER_TITLES[activeTab]}
-          </h1>
+          <div className="flex h-14 w-full items-center justify-center px-4">
+            <h1 className="font-display text-base sm:text-lg font-bold text-center text-[#FFF8EC] tracking-tight truncate">
+              {HEADER_TITLES[activeTab]}
+            </h1>
+          </div>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 md:py-7 pb-24 md:pb-10">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 md:py-7 main-pb-safe md:pb-10 px-safe-only">
           {!isOnline && (
             <div
               role="status"
@@ -121,7 +123,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Tab Bar — Exact 5 Tabs */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FFFFFF] border-t-2 border-[#E8D5A3] pb-safe shadow-sm"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FFFFFF] border-t-2 border-[#E8D5A3] pb-safe px-safe-only shadow-sm"
       >
         <div className="grid h-16 grid-cols-5">
           {MAIN_TABS.map((tab) => {

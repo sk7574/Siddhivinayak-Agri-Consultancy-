@@ -11,6 +11,10 @@
     --cream-bg: #FFF8EC;
     --card-white: #FFFFFF;
     --royal-text: #2B2118;
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+    --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+    --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
   }
 
   html,
@@ -25,6 +29,28 @@
   font-family: var(--font-display);
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+@layer utilities {
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  .px-safe-only {
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+
+  .main-pb-safe {
+    padding-bottom: calc(6rem + var(--safe-bottom));
+  }
+
+  .modal-safe {
+    padding-top: max(1rem, var(--safe-top));
+    padding-right: max(1rem, var(--safe-right));
+    padding-bottom: max(1rem, var(--safe-bottom));
+    padding-left: max(1rem, var(--safe-left));
+  }
 }

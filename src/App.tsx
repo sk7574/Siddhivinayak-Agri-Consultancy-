@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {AppShell} from './components/AppShell';
 import {AuthGate} from './components/AuthGate';
+import {ToastHost} from './components/ToastHost';
 import {
   getSyncInitialAuthState,
   loadPersistedAuthState,
@@ -8,11 +9,13 @@ import {
   type HydratedAuthState,
 } from './db/storage';
 import type {AuthSession} from './utils/authLogic';
+import {configureNativeStatusBar} from './utils/statusBar';
 
 export default function App() {
   const [auth, setAuth] = useState<HydratedAuthState>(() => getSyncInitialAuthState());
 
   useEffect(() => {
+    void configureNativeStatusBar();
     let mounted = true;
     loadPersistedAuthState().then((hydrated) => {
       if (mounted) {
@@ -52,21 +55,22 @@ export default function App() {
     }));
   };
 
-  if (!auth.session) {
-    return (
-      <AuthGate
-        hasAccount={auth.hasAccount}
-        onAccountCreated={handleAccountCreated}
-        onAuthenticated={handleAuthenticated}
-      />
-    );
-  }
-
   return (
-    <AppShell
-      username={auth.session.username}
-      onLogout={handleLogout}
-      onAccountSynced={handleAccountSynced}
-    />
+    <>
+      {!auth.session ? (
+        <AuthGate
+          hasAccount={auth.hasAccount}
+          onAccountCreated={handleAccountCreated}
+          onAuthenticated={handleAuthenticated}
+        />
+      ) : (
+        <AppShell
+          username={auth.session.username}
+          onLogout={handleLogout}
+          onAccountSynced={handleAccountSynced}
+        />
+      )}
+      <ToastHost />
+    </>
   );
 }

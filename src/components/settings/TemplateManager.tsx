@@ -27,6 +27,11 @@ import {
   validateTemplateFileMeta,
   type TemplateRecord,
 } from '../../utils/templateLogic';
+import {
+  SETTINGS_SAVE_TOAST,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -119,7 +124,9 @@ export const TemplateManager: React.FC = () => {
     setStatusMessage('');
 
     if (!canUploadNewTemplate(template)) {
-      setError('Remove the current template first before uploading a new image.');
+      const message = 'Remove the current template first before uploading a new image.';
+      setError(message);
+      showErrorToast(message);
       return;
     }
 
@@ -130,6 +137,7 @@ export const TemplateManager: React.FC = () => {
     });
     if (metaError) {
       setError(metaError);
+      showErrorToast(metaError);
       return;
     }
 
@@ -150,10 +158,12 @@ export const TemplateManager: React.FC = () => {
       const saved = await saveTemplateImage(record);
       setTemplate(saved);
       setStatusMessage('A4 template saved. It will be used for every schedule.');
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to save template image on this device.'
-      );
+      const message =
+        err instanceof Error ? err.message : 'Unable to save template image on this device.';
+      setError(message);
+      showErrorToast(message);
     } finally {
       setIsSaving(false);
     }
@@ -171,8 +181,11 @@ export const TemplateManager: React.FC = () => {
         fileInputRef.current.value = '';
       }
       setStatusMessage('Template removed. You can now upload a new A4 image.');
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch {
-      setError('Unable to remove template image. Please try again.');
+      const message = 'Unable to remove template image. Please try again.';
+      setError(message);
+      showErrorToast(message);
     } finally {
       setIsRemoving(false);
     }
@@ -188,8 +201,11 @@ export const TemplateManager: React.FC = () => {
       if (updated) {
         setTemplate(updated);
       }
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch {
-      setError('Unable to save start position setting.');
+      const message = 'Unable to save start position setting.';
+      setError(message);
+      showErrorToast(message);
     }
   };
 
@@ -205,8 +221,11 @@ export const TemplateManager: React.FC = () => {
       if (saved.template) {
         setTemplate(saved.template);
       }
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch {
-      setError('Unable to save start position lock setting.');
+      const message = 'Unable to save start position lock setting.';
+      setError(message);
+      showErrorToast(message);
     }
   };
 

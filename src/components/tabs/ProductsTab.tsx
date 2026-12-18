@@ -26,6 +26,13 @@ import {
   type ProductRecord,
   type ProductSortFilter,
 } from '../../utils/productLogic';
+import {
+  formatProductAddToast,
+  formatProductDeleteToast,
+  formatProductUpdateToast,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 import {CatalogFormFields} from '../products/CatalogFormFields';
 import {SavedBasalView, SavedProductsView} from '../products/SavedCatalogViews';
 
@@ -191,8 +198,11 @@ export const ProductsTab: React.FC = () => {
       setStatusNotice(
         `Added ${created.name} (${formatSmartDose(created.doseValue, created.formulation)}) under ${created.category}`
       );
+      showSuccessToast(formatProductAddToast(created.name));
     } catch {
-      setProductFormError('Failed to save product to IndexedDB.');
+      const errMsg = 'Failed to save product to IndexedDB.';
+      setProductFormError(errMsg);
+      showErrorToast(errMsg);
     } finally {
       setProductSaving(false);
     }
@@ -245,8 +255,11 @@ export const ProductsTab: React.FC = () => {
       setStatusNotice(
         `Added ${created.name} (${formatSmartDose(created.doseValue, created.formulation)})`
       );
+      showSuccessToast(formatProductAddToast(created.name));
     } catch {
-      setBasalFormError('Failed to save basal dose to IndexedDB.');
+      const errMsg = 'Failed to save basal dose to IndexedDB.';
+      setBasalFormError(errMsg);
+      showErrorToast(errMsg);
     } finally {
       setBasalSaving(false);
     }
@@ -331,6 +344,7 @@ export const ProductsTab: React.FC = () => {
         setStatusNotice(
           `Updated ${updated.name} (${formatSmartDose(updated.doseValue, updated.formulation)})`
         );
+        showSuccessToast(formatProductUpdateToast(updated.name));
       } else {
         const updated = await updateBasalDose(editing.item, {
           name: validated.name,
@@ -342,10 +356,13 @@ export const ProductsTab: React.FC = () => {
         setStatusNotice(
           `Updated ${updated.name} (${formatSmartDose(updated.doseValue, updated.formulation)})`
         );
+        showSuccessToast(formatProductUpdateToast(updated.name));
       }
       setEditing(null);
     } catch {
-      setEditError(`Failed to update ${isProduct ? 'product' : 'basal dose'} in IndexedDB.`);
+      const errMsg = `Failed to update ${isProduct ? 'product' : 'basal dose'} in IndexedDB.`;
+      setEditError(errMsg);
+      showErrorToast(errMsg);
     } finally {
       setEditSaving(false);
     }
@@ -364,11 +381,13 @@ export const ProductsTab: React.FC = () => {
         setBasalDoses((prev) => removeRecordById(prev, deleting.item.id));
       }
       setStatusNotice(`Deleted ${deleting.item.name}`);
+      const deletedName = deleting.item.name;
       setDeleting(null);
+      showSuccessToast(formatProductDeleteToast(deletedName));
     } catch {
-      setDeleteError(
-        `Failed to delete ${deleting.kind === 'products' ? 'product' : 'basal dose'}.`
-      );
+      const errMsg = `Failed to delete ${deleting.kind === 'products' ? 'product' : 'basal dose'}.`;
+      setDeleteError(errMsg);
+      showErrorToast(errMsg);
     } finally {
       setDeletePending(false);
     }
@@ -651,9 +670,9 @@ export const ProductsTab: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="edit-catalog-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 modal-safe"
         >
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] shadow-xl">
+          <div className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] shadow-xl">
             <div className="flex items-center justify-between border-b border-[#E8D5A3] bg-[#5C0A1E] px-5 py-4 text-[#FFF8EC]">
               <h3 id="edit-catalog-dialog-title" className="font-display text-lg font-bold">
                 {editing.kind === 'products' ? 'Edit Product' : 'Edit Basal Dose'}
@@ -749,7 +768,7 @@ export const ProductsTab: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-catalog-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-6 shadow-xl">
             <h3
@@ -796,7 +815,7 @@ export const ProductsTab: React.FC = () => {
           aria-modal="true"
           aria-labelledby="duplicate-catalog-product-title"
           data-testid="duplicate-catalog-product-dialog"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <div className="flex items-start gap-2.5">

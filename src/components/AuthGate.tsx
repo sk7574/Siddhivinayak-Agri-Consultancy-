@@ -59,7 +59,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#FFF8EC] flex flex-col justify-center px-4 py-8 sm:px-6">
+    <div className="min-h-dvh w-full bg-[#FFF8EC] flex flex-col justify-center pt-[max(2rem,var(--safe-top))] pb-[max(2rem,var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] sm:pl-[max(1.5rem,var(--safe-left))] sm:pr-[max(1.5rem,var(--safe-right))]">
       <div className="mx-auto w-full max-w-md overflow-hidden rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] shadow-sm">
         <div className="bg-[#5C0A1E] border-b-2 border-[#C9A227] px-6 py-6 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#C9A227] bg-[#0B3D2E] text-[#E8D5A3]">

@@ -56,7 +56,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({compact = fal
             role="dialog"
             aria-modal="true"
             aria-labelledby="ios-install-title"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 modal-safe"
           >
             <div className="w-full max-w-sm rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-6 shadow-xl">
               <h3 id="ios-install-title" className="font-display text-lg font-bold text-[#5C0A1E]">

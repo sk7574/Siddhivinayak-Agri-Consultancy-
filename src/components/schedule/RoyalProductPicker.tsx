@@ -95,9 +95,9 @@ export const RoyalProductPicker: React.FC<RoyalProductPickerProps> = ({
           aria-modal="true"
           aria-label={`Select ${categoryLabel}`}
           data-testid="royal-product-picker-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-3 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
-          <div className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] shadow-2xl">
+          <div className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] shadow-2xl">
             {/* Royal Header */}
             <div className="flex items-center justify-between gap-3 border-b-2 border-[#C9A227] bg-[#5C0A1E] px-4 py-3.5 text-[#FFF8EC]">
               <div className="min-w-0">

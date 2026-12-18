@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDeleteConfirmText,
+  buildDeleteSuccessMessage,
   filterHistoryRecords,
   filterValidSelectedIds,
   formatHistoryDate,
@@ -60,7 +61,7 @@ test('removeHistoryIds supports single and multi-delete and filterValidSelectedI
   assert.deepEqual(filterValidSelectedIds(['h1', 'h2', 'h3'], afterMulti), ['h2']);
 });
 
-test('formatHistoryDate and buildDeleteConfirmText format readable labels', () => {
+test('formatHistoryDate, buildDeleteConfirmText, and buildDeleteSuccessMessage format readable labels', () => {
   const formatted = formatHistoryDate(new Date(2026, 11, 17, 14, 5).getTime());
   assert.equal(formatted, '17 Dec 2026, 2:05 PM');
 
@@ -68,7 +69,9 @@ test('formatHistoryDate and buildDeleteConfirmText format readable labels', () =
     buildDeleteConfirmText(1, 'Ramesh Patil'),
     'Delete saved schedule for "Ramesh Patil" from History?'
   );
-  assert.equal(buildDeleteConfirmText(3), 'Delete 3 selected schedules from History?');
+  assert.equal(buildDeleteConfirmText(3), 'Delete 3 saved schedules from History?');
+  assert.equal(buildDeleteSuccessMessage(1), 'History deleted');
+  assert.equal(buildDeleteSuccessMessage(3), '3 histories deleted');
 });
 
 test('filterHistoryRecords filters by farmer name, Marathi name, category, and dates and restores all when cleared', () => {

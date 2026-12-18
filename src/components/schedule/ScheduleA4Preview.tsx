@@ -37,14 +37,19 @@ import {
   type ScheduleDoseIssue,
   type ScheduleDraft,
 } from '../../utils/scheduleLogic';
+import {shareOrDownloadFile} from '../../utils/exportFile';
+import {
+  SCHEDULE_SHARE_TOAST,
+  formatDownloadToast,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 import {
   blobToDataUrl,
   buildScheduleImageFilename,
   canvasToPngBlob,
-  downloadImageBlob,
   formatByteSize,
   generateThumbnailDataUrl,
-  shareScheduleImageFile,
 } from '../../utils/shareImage';
 import {
   clampHeaderTopPercent,
@@ -252,22 +257,30 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
       const result = await exportPngFile(committedDraft);
       if (!result) return;
       const sizeLabel = formatByteSize(result.blob.size);
-      const {outcome} = await shareScheduleImageFile(result.file);
+      const scheduleLabel = `${committedDraft.farmerName.trim() || 'Farmer'} A4 Schedule`;
+      const {outcome} = await shareOrDownloadFile(result.file.name, result.file, 'image/png', {
+        mode: 'share',
+        title: result.file.name,
+        text: scheduleLabel,
+      });
       if (outcome === 'shared') {
         await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'shared');
         setActionStatus(
           `Shared A4 schedule image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
         );
+        showSuccessToast(SCHEDULE_SHARE_TOAST);
       } else if (outcome === 'downloaded-fallback') {
         await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'shared');
         setActionStatus(
           `Direct share sheet is unavailable on this browser. Downloaded A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
         );
+        showSuccessToast(SCHEDULE_SHARE_TOAST);
       }
     } catch (err) {
-      setRenderError(
-        err instanceof Error ? err.message : 'Could not share the A4 schedule image.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Could not share the A4 schedule image.';
+      setRenderError(msg);
+      showErrorToast(msg);
     } finally {
       setIsExporting(false);
     }
@@ -287,15 +300,32 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
       const committedDraft = onCommitCurrentCategory ? onCommitCurrentCategory() : previewDraft;
       const result = await exportPngFile(committedDraft);
       if (!result) return;
-      downloadImageBlob(result.blob, result.file.name);
+      const sizeLabel = formatByteSize(result.blob.size);
+      const scheduleLabel = `${committedDraft.farmerName.trim() || 'Farmer'} A4 Schedule`;
+      const {outcome} = await shareOrDownloadFile(result.file.name, result.file, 'image/png', {
+        mode: 'download',
+        title: result.file.name,
+        text: scheduleLabel,
+      });
+      if (outcome === 'cancelled') {
+        return;
+      }
       await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'downloaded');
-      setActionStatus(
-        `Downloaded high-resolution A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${formatByteSize(result.blob.size)}) and saved to History.`
-      );
+      if (outcome === 'shared') {
+        setActionStatus(
+          `Opened share/save options for A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
+        );
+      } else {
+        setActionStatus(
+          `Downloaded high-resolution A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
+        );
+      }
+      showSuccessToast(formatDownloadToast(result.file.name));
     } catch (err) {
-      setRenderError(
-        err instanceof Error ? err.message : 'Could not download the A4 schedule image.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Could not download the A4 schedule image.';
+      setRenderError(msg);
+      showErrorToast(msg);
     } finally {
       setIsExporting(false);
     }
@@ -611,7 +641,7 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
           aria-modal="true"
           aria-labelledby="preview-delete-section-title"
           data-testid="preview-confirm-delete-section-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <h3

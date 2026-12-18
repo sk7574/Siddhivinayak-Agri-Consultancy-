@@ -18,7 +18,14 @@ import {
   serializeBackupPayload,
   type AppBackupPayload,
 } from '../../utils/backupLogic';
+import {shareOrDownloadFile} from '../../utils/exportFile';
 import {formatHistoryDate} from '../../utils/historyLogic';
+import {
+  BACKUP_EXPORT_TOAST,
+  BACKUP_IMPORT_TOAST,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 
 interface BackupManagerProps {
   onBackupRestored?: (restoredUsername: string | null) => void;
@@ -66,28 +73,27 @@ export const BackupManager: React.FC<BackupManagerProps> = ({onBackupRestored}) 
       const blob = new Blob([jsonText], {type: 'application/json'});
       const filename = buildBackupFilename(payload.exportedAt);
 
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.rel = 'noopener';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const {outcome} = await shareOrDownloadFile(filename, blob, 'application/json', {
+        mode: 'download',
+        title: filename,
+        text: 'Siddhivinayak Agri Consultancy Full Device Backup',
+      });
+      if (outcome === 'cancelled') {
+        return;
       }
 
       setLastBackupAt(payload.lastBackupAt);
       setShouldRemind(false);
       setStatusMessage(
-        `Backup exported (${filename}): ${payload.products.length} products, ${payload.basalDoses.length} basal doses, ${payload.template ? '1 template' : 'no template'}, ${payload.history.length} history items. Reminder reset for 7 days.`
+        outcome === 'shared'
+          ? `Backup ready to save/share (${filename}): ${payload.products.length} products, ${payload.basalDoses.length} basal doses, ${payload.template ? '1 template' : 'no template'}, ${payload.history.length} history items.`
+          : `Backup exported (${filename}): ${payload.products.length} products, ${payload.basalDoses.length} basal doses, ${payload.template ? '1 template' : 'no template'}, ${payload.history.length} history items. Reminder reset for 7 days.`
       );
+      showSuccessToast(BACKUP_EXPORT_TOAST);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to export backup file.'
-      );
+      const message = err instanceof Error ? err.message : 'Unable to export backup file.';
+      setErrorMessage(message);
+      showErrorToast(message);
     } finally {
       setIsExporting(false);
     }
@@ -111,11 +117,14 @@ export const BackupManager: React.FC<BackupManagerProps> = ({onBackupRestored}) 
       const parsed = parseAndValidateBackupJson(text);
       if (!parsed.ok) {
         setErrorMessage(parsed.error);
+        showErrorToast(parsed.error);
         return;
       }
       setPendingImport(parsed.payload);
     } catch {
-      setErrorMessage('Could not read the selected backup file.');
+      const message = 'Could not read the selected backup file.';
+      setErrorMessage(message);
+      showErrorToast(message);
     }
   };
 
@@ -131,10 +140,12 @@ export const BackupManager: React.FC<BackupManagerProps> = ({onBackupRestored}) 
       await refreshStatus();
       onBackupRestored?.(restoredUsername);
       setStatusMessage(`Backup restored successfully (${countSummary}).`);
+      showSuccessToast(BACKUP_IMPORT_TOAST);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to restore data from backup file.'
-      );
+      const message =
+        err instanceof Error ? err.message : 'Unable to restore data from backup file.';
+      setErrorMessage(message);
+      showErrorToast(message);
     } finally {
       setIsImporting(false);
     }

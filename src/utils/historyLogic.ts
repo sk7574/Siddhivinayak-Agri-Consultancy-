@@ -85,7 +85,11 @@ export function buildDeleteConfirmText(count: number, farmerName?: string): stri
     const label = farmerName?.trim() || 'this schedule';
     return `Delete saved schedule for "${label}" from History?`;
   }
-  return `Delete ${count} selected schedules from History?`;
+  return `Delete ${count} saved schedules from History?`;
+}
+
+export function buildDeleteSuccessMessage(count: number): string {
+  return count <= 1 ? 'History deleted' : `${count} histories deleted`;
 }
 
 function categorySearchLabels(category: ScheduleCategory): string[] {

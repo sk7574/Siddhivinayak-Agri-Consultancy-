@@ -11,6 +11,11 @@ import {
   MAX_SCHEDULE_FONT_PERCENT,
   MIN_SCHEDULE_FONT_PERCENT,
 } from '../../utils/templateLogic';
+import {
+  SETTINGS_SAVE_TOAST,
+  showErrorToast,
+  showSuccessToast,
+} from '../../utils/toast';
 
 export const ScheduleFontSettingCard: React.FC = () => {
   const [fontPercent, setFontPercent] = useState<number>(DEFAULT_SCHEDULE_FONT_PERCENT);
@@ -41,8 +46,9 @@ export const ScheduleFontSettingCard: React.FC = () => {
     setFontPercent(clamped);
     try {
       await setScheduleFontPercent(clamped);
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch {
-      // Keep UI responsive
+      showErrorToast('Unable to save font size setting.');
     }
   };
 
@@ -55,8 +61,9 @@ export const ScheduleFontSettingCard: React.FC = () => {
       const saved = await saveFontSliderState(clamped, nextLocked);
       setFontPercent(saved.fontPercent);
       setIsLocked(saved.fontLocked);
+      showSuccessToast(SETTINGS_SAVE_TOAST);
     } catch {
-      // Keep UI responsive
+      showErrorToast('Unable to save font lock setting.');
     }
   };
 

@@ -26,6 +26,7 @@ import {
   touchCatalogItemsLastUsed,
 } from '../../db/storage';
 import {formatSmartDose, type ProductRecord} from '../../utils/productLogic';
+import {formatScheduleSaveToast, showSuccessToast} from '../../utils/toast';
 import {
   DUPLICATE_PRODUCT_WARNING_MESSAGE,
   addNextDateBlock,
@@ -239,9 +240,11 @@ export const ScheduleBuilder: React.FC = () => {
       setDoseWarnings(doseIssues);
       return;
     }
+    const savedCategoryLabel = getScheduleCategoryLabel(draft.category);
     setDraft((prev) => saveAndSwitchScheduleCategory(prev, pendingCategorySwitch, nextId('date')));
     setPendingCategorySwitch(null);
     setValidationError(null);
+    showSuccessToast(formatScheduleSaveToast(savedCategoryLabel));
   };
 
   const confirmClearAndSwitch = () => {
@@ -956,7 +959,7 @@ export const ScheduleBuilder: React.FC = () => {
           aria-modal="true"
           aria-labelledby="confirm-category-switch-title"
           data-testid="confirm-category-switch-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-md rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <h3
@@ -1011,7 +1014,7 @@ export const ScheduleBuilder: React.FC = () => {
           aria-modal="true"
           aria-labelledby="confirm-delete-section-title"
           data-testid="confirm-delete-section-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <h3
@@ -1055,7 +1058,7 @@ export const ScheduleBuilder: React.FC = () => {
           aria-modal="true"
           aria-labelledby="confirm-clear-all-title"
           data-testid="confirm-clear-all-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <h3
@@ -1098,7 +1101,7 @@ export const ScheduleBuilder: React.FC = () => {
           aria-modal="true"
           aria-labelledby="duplicate-date-warning-title"
           data-testid="duplicate-date-warning-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <div className="flex items-start gap-2.5">
@@ -1139,7 +1142,7 @@ export const ScheduleBuilder: React.FC = () => {
           aria-modal="true"
           aria-labelledby="duplicate-product-warning-title"
           data-testid="duplicate-product-warning-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 modal-safe"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <div className="flex items-start gap-2.5">

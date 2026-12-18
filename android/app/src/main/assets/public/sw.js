@@ -90,7 +90,7 @@ define(['./workbox-8d0d8005'], (function (workbox) { 'use strict';
     "revision": "b4283d9df3ac35457dcf18eaf9b5e4b4"
   }, {
     "url": "index.html",
-    "revision": "8b42158335349191a831605098ff5b3a"
+    "revision": "97ddf802a5663d0d2d4a83cdbff2b92d"
   }, {
     "url": "icon.svg",
     "revision": "a0f4a82c2bafa044687063cbf3737885"
@@ -99,6 +99,12 @@ define(['./workbox-8d0d8005'], (function (workbox) { 'use strict';
     "revision": "28fbf68917867d0f68e7e2eb8a1702b6"
   }, {
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
+    "revision": null
+  }, {
+    "url": "assets/web-oWZW6bTl.js",
+    "revision": null
+  }, {
+    "url": "assets/web-BlF3-S3G.js",
     "revision": null
   }, {
     "url": "assets/noto-sans-devanagari-devanagari-700-normal-3-5MhxeQ.woff2",
@@ -125,10 +131,10 @@ define(['./workbox-8d0d8005'], (function (workbox) { 'use strict';
     "url": "assets/noto-sans-devanagari-devanagari-400-normal-C3l858Lb.woff",
     "revision": null
   }, {
-    "url": "assets/index-CgG4DYtV.css",
+    "url": "assets/index-D_ApY0x7.css",
     "revision": null
   }, {
-    "url": "assets/index-BuxYs3Jm.js",
+    "url": "assets/index-Bm-9RSvz.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

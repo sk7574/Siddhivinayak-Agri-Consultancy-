@@ -1,3 +1,4 @@
+import {shareOrDownloadFile, triggerBrowserBlobDownload} from './exportFile';
 import {normalizeScheduleDateDisplay} from './scheduleLogic';
 
 export function buildScheduleImageFilename(farmerName: string, firstDate?: string): string {
@@ -44,44 +45,17 @@ export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 export function downloadImageBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  triggerBrowserBlobDownload(blob, filename);
 }
 
 export async function shareScheduleImageFile(
   file: File
-): Promise<{outcome: 'shared' | 'downloaded-fallback' | 'cancelled'}> {
-  const payload = buildImageOnlySharePayload(file);
-  const canShareFiles =
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    navigator.canShare(payload);
-
-  if (canShareFiles) {
-    try {
-      await navigator.share(payload);
-      return {outcome: 'shared'};
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        return {outcome: 'cancelled'};
-      }
-      throw err;
-    }
-  }
-
-  downloadImageBlob(file, file.name);
-  return {outcome: 'downloaded-fallback'};
+): Promise<{outcome: 'shared' | 'downloaded' | 'downloaded-fallback' | 'cancelled'}> {
+  return shareOrDownloadFile(file.name, file, file.type || 'image/png', {
+    mode: 'share',
+    title: file.name,
+    text: file.name,
+  });
 }
 
 export function blobToDataUrl(blob: Blob): Promise<string> {
