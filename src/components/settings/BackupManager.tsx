@@ -11,6 +11,7 @@ import {
   getBackupReminderStatus,
   importAllAppData,
 } from '../../db/storage';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   buildBackupFilename,
   parseAndValidateBackupJson,
@@ -33,6 +34,10 @@ export const BackupManager: React.FC<BackupManagerProps> = ({onBackupRestored}) 
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useBackNavigationLayer(pendingImport !== null, () => {
+    if (!isImporting) setPendingImport(null);
+  });
 
   const refreshStatus = async () => {
     try {

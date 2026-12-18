@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {CalendarPlus, History, Home, Package, Settings, WifiOff} from 'lucide-react';
+import {useBackNavigationLayer} from '../hooks/useBackNavigationLayer';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {MAIN_TABS, type MainTab} from '../types/navigation';
 import {HistoryTab} from './tabs/HistoryTab';
@@ -37,6 +38,8 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const isOnline = useOnlineStatus();
+
+  useBackNavigationLayer(activeTab !== 'home', () => setActiveTab('home'));
 
   return (
     <div className="min-h-dvh w-full bg-[#FFF8EC] text-[#2B2118] md:flex">

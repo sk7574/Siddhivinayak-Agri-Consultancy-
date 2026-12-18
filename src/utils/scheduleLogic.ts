@@ -199,12 +199,13 @@ export function addBasalToDraft(
 }
 
 function mapLineTemporaryDose(item: ScheduleLineItem, rawValue: string): ScheduleLineItem {
-  const parsed = Number(rawValue);
-  const valid = rawValue.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
+  const trimmed = rawValue.trim();
+  const parsed = Number(trimmed);
+  const valid = trimmed !== '' && Number.isFinite(parsed) && parsed > 0;
   return {
     ...item,
     doseRaw: rawValue,
-    doseValue: valid ? parsed : item.doseValue,
+    doseValue: valid ? parsed : 0,
   };
 }
 
@@ -291,8 +292,10 @@ export function removeLineFromDraft(
 }
 
 export function isLineDoseValid(item: ScheduleLineItem): boolean {
-  const parsed = Number(item.doseRaw);
-  return item.doseRaw.trim() !== '' && Number.isFinite(parsed) && parsed > 0;
+  const trimmed = item.doseRaw.trim();
+  if (!trimmed) return false;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed > 0 && Number.isFinite(item.doseValue) && item.doseValue > 0;
 }
 
 export function isLineDoseModified(item: ScheduleLineItem): boolean {
@@ -413,6 +416,78 @@ export function getSavedCategoriesInOrder(draft: ScheduleDraft): ScheduleCategor
 export function isCategorySaved(draft: ScheduleDraft, category: ScheduleCategory): boolean {
   const blocks = draft.savedSections?.[category];
   return Array.isArray(blocks) && blocks.length > 0 && hasDateBlocksContentForCategory(blocks, category);
+}
+
+export interface ScheduleDoseIssue {
+  category: ScheduleCategory;
+  categoryLabel: string;
+  dateLabel: string;
+  productName: string;
+  reason: 'zero' | 'empty';
+  message: string;
+}
+
+function buildDoseIssue(
+  category: ScheduleCategory,
+  dateLabel: string,
+  item: ScheduleLineItem
+): ScheduleDoseIssue {
+  const categoryLabel = getScheduleCategoryLabel(category);
+  const isEmpty = item.doseRaw.trim() === '';
+  const reason: 'zero' | 'empty' = isEmpty ? 'empty' : 'zero';
+  const problemText = isEmpty ? 'empty hai' : '0 hai';
+  return {
+    category,
+    categoryLabel,
+    dateLabel,
+    productName: item.name,
+    reason,
+    message: `Warning: ${categoryLabel} - ${dateLabel} - ${item.name} ka dose ${problemText}`,
+  };
+}
+
+export function getScheduleZeroOrEmptyDoseIssues(
+  draft: ScheduleDraft,
+  options: {scope?: 'all' | 'current'} = {}
+): ScheduleDoseIssue[] {
+  const scope = options.scope ?? 'all';
+  const issues: ScheduleDoseIssue[] = [];
+
+  if (scope === 'current') {
+    if (!draft.category) return [];
+    const cat = draft.category;
+    draft.dates.forEach((dateBlock, idx) => {
+      const dateLabel = dateBlock.dateText.trim() || `Date ${idx + 1}`;
+      for (const item of getDateBlockChannelItems(dateBlock, cat)) {
+        if (!isLineDoseValid(item)) {
+          issues.push(buildDoseIssue(cat, dateLabel, item));
+        }
+      }
+    });
+    return issues;
+  }
+
+  const sections = getEffectiveCategorySections(draft);
+  for (const sec of sections) {
+    sec.dates.forEach((dateBlock, idx) => {
+      const dateLabel = dateBlock.dateText.trim() || `Date ${idx + 1}`;
+      for (const item of getDateBlockChannelItems(dateBlock, sec.category)) {
+        if (!isLineDoseValid(item)) {
+          issues.push(buildDoseIssue(sec.category, dateLabel, item));
+        }
+      }
+    });
+  }
+
+  if (!sections.some((sec) => sec.category === 'basal') && draft.basalDoses.length > 0) {
+    for (const item of draft.basalDoses) {
+      if (!isLineDoseValid(item)) {
+        issues.push(buildDoseIssue('basal', 'Basal Schedule', item));
+      }
+    }
+  }
+
+  return issues;
 }
 
 export function validateScheduleBeforePreview(
@@ -647,6 +722,56 @@ export function getAllScheduleDatesAcrossDraft(draft: ScheduleDraft): string[] {
 export function getFirstScheduleDateAcrossDraft(draft: ScheduleDraft): string {
   const dates = getAllScheduleDatesAcrossDraft(draft);
   return dates[0] ?? '';
+}
+
+export interface HistoryCategoryMetadata {
+  primaryCategory: ScheduleCategory | null;
+  categories: ScheduleCategory[];
+  scheduleDates: string[];
+  categoryDates: Array<{category: ScheduleCategory; date: string}>;
+  totalDateCount: number;
+}
+
+export function buildHistoryCategoryMetadata(draft: ScheduleDraft): HistoryCategoryMetadata {
+  const sections = getEffectiveCategorySections(draft);
+  const nonEmptySections = sections.filter((sec) =>
+    sec.dates.some(
+      (d) =>
+        d.dateText.trim().length > 0 ||
+        getDateBlockChannelItems(d, sec.category).length > 0
+    )
+  );
+  const resolvedSections = nonEmptySections.length > 0 ? nonEmptySections : sections;
+
+  const categories = resolvedSections.map((sec) => sec.category);
+  const categoryDates: Array<{category: ScheduleCategory; date: string}> = [];
+
+  for (const sec of resolvedSections) {
+    for (const block of sec.dates) {
+      const normalized = normalizeScheduleDateDisplay(block.dateText).trim();
+      if (normalized.length > 0) {
+        categoryDates.push({category: sec.category, date: normalized});
+      }
+    }
+  }
+
+  const scheduleDates =
+    categoryDates.length > 0
+      ? categoryDates.map((entry) => entry.date)
+      : getAllScheduleDatesAcrossDraft(draft);
+
+  const totalDateCount =
+    resolvedSections.length > 0
+      ? resolvedSections.reduce((sum, sec) => sum + sec.dates.length, 0)
+      : draft.dates.length;
+
+  return {
+    primaryCategory: categories[0] ?? draft.category ?? null,
+    categories,
+    scheduleDates,
+    categoryDates,
+    totalDateCount,
+  };
 }
 
 export function getScheduleCategoryLabel(category: ScheduleCategory | null): string {

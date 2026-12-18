@@ -16,6 +16,7 @@ interface CatalogFormFieldsProps {
   infoPlaceholder: string;
   name: string;
   doseRaw: string;
+  doseError?: string | null;
   formulation: FormulationType;
   information: string;
   onNameChange: (val: string) => void;
@@ -35,6 +36,7 @@ export const CatalogFormFields: React.FC<CatalogFormFieldsProps> = ({
   infoPlaceholder,
   name,
   doseRaw,
+  doseError = null,
   formulation,
   information,
   onNameChange,
@@ -171,13 +173,27 @@ export const CatalogFormFields: React.FC<CatalogFormFieldsProps> = ({
           min="0"
           value={doseRaw}
           onChange={(e) => onDoseChange(e.target.value)}
+          aria-invalid={Boolean(doseError)}
+          aria-describedby={doseError ? `${idPrefix}-dose-error` : undefined}
           placeholder={
             formulation === 'Powder'
               ? 'Enter in grams (e.g. 500 or 1500)'
               : 'Enter in ml (e.g. 250 or 2000)'
           }
-          className={`min-h-[46px] w-full rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/60 px-3.5 py-2.5 text-base tabular-nums text-[#2B2118] placeholder:text-[#2B2118]/45 focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#C9A227]/40 ${accentRingClass}`}
+          className={`min-h-[46px] w-full rounded-xl border ${
+            doseError ? 'border-[#5C0A1E]' : 'border-[#E8D5A3]'
+          } bg-[#FFF8EC]/60 px-3.5 py-2.5 text-base tabular-nums text-[#2B2118] placeholder:text-[#2B2118]/45 focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#C9A227]/40 ${accentRingClass}`}
         />
+        {doseError && (
+          <p
+            id={`${idPrefix}-dose-error`}
+            data-testid={`${idPrefix}-dose-error`}
+            role="alert"
+            className="mt-1.5 text-sm font-medium text-[#5C0A1E]"
+          >
+            {doseError}
+          </p>
+        )}
       </div>
 
       <div>

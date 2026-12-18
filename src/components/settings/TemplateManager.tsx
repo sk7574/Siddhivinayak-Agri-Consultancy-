@@ -1,8 +1,19 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AlertCircle, CheckCircle2, FileImage, ImagePlus, Trash2, Upload} from 'lucide-react';
 import {
+  AlertCircle,
+  CheckCircle2,
+  FileImage,
+  ImagePlus,
+  Lock,
+  Trash2,
+  Unlock,
+  Upload,
+} from 'lucide-react';
+import {
+  getScheduleSliderSettings,
   getTemplateImage,
   removeTemplateImage,
+  saveStartPositionSliderState,
   saveTemplateImage,
   updateTemplateHeaderTopPercent,
 } from '../../db/storage';
@@ -49,6 +60,8 @@ function loadImageDimensions(dataUrl: string): Promise<{width: number; height: n
 
 export const TemplateManager: React.FC = () => {
   const [template, setTemplate] = useState<TemplateRecord | null>(null);
+  const [startPercent, setStartPercent] = useState<number>(DEFAULT_HEADER_TOP_PERCENT);
+  const [startLocked, setStartLocked] = useState<boolean>(false);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -60,9 +73,14 @@ export const TemplateManager: React.FC = () => {
     let active = true;
     const loadTemplate = async () => {
       try {
-        const stored = await getTemplateImage();
+        const [stored, settings] = await Promise.all([
+          getTemplateImage(),
+          getScheduleSliderSettings(),
+        ]);
         if (active) {
           setTemplate(stored);
+          setStartPercent(clampHeaderTopPercent(settings.startPositionPercent));
+          setStartLocked(settings.startPositionLocked);
         }
       } catch {
         if (active) {
@@ -126,7 +144,7 @@ export const TemplateManager: React.FC = () => {
         dataUrl,
         width,
         height,
-        headerTopPercent: 22,
+        headerTopPercent: clampHeaderTopPercent(startPercent),
         updatedAt: Date.now(),
       };
       const saved = await saveTemplateImage(record);
@@ -161,8 +179,9 @@ export const TemplateManager: React.FC = () => {
   };
 
   const handleHeaderTopChange = async (rawVal: number) => {
-    if (!template) return;
+    if (startLocked) return;
     const clamped = clampHeaderTopPercent(rawVal);
+    setStartPercent(clamped);
     setTemplate((prev) => (prev ? {...prev, headerTopPercent: clamped} : prev));
     try {
       const updated = await updateTemplateHeaderTopPercent(clamped);
@@ -171,6 +190,23 @@ export const TemplateManager: React.FC = () => {
       }
     } catch {
       setError('Unable to save start position setting.');
+    }
+  };
+
+  const handleToggleStartLock = async () => {
+    if (loading) return;
+    const nextLocked = !startLocked;
+    const clamped = clampHeaderTopPercent(startPercent);
+    setStartLocked(nextLocked);
+    try {
+      const saved = await saveStartPositionSliderState(clamped, nextLocked);
+      setStartPercent(saved.startPositionPercent);
+      setStartLocked(saved.startPositionLocked);
+      if (saved.template) {
+        setTemplate(saved.template);
+      }
+    } catch {
+      setError('Unable to save start position lock setting.');
     }
   };
 
@@ -256,50 +292,16 @@ export const TemplateManager: React.FC = () => {
           </div>
 
           {!loading && template && (
-            <div className="border-t border-[#E8D5A3]/70 pt-3 text-sm text-[#2B2118]/85 space-y-3">
-              <div className="space-y-1">
-                <p className="font-semibold text-[#5C0A1E]">
-                  Upload is locked while a template is active.
-                </p>
-                <p className="break-all text-xs text-[#2B2118]/75">
-                  File: <span className="font-medium text-[#2B2118]">{template.fileName}</span> ·{' '}
-                  <span className="tabular-nums">
-                    {template.width} × {template.height} px
-                  </span>
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/70 p-3.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <label
-                    htmlFor="template-start-slider"
-                    className="text-xs font-bold text-[#5C0A1E]"
-                  >
-                    Schedule Writing Start Position
-                  </label>
-                  <span className="text-xs font-bold tabular-nums text-[#0B3D2E]">
-                    {clampHeaderTopPercent(
-                      template.headerTopPercent ?? DEFAULT_HEADER_TOP_PERCENT
-                    )}
-                    % from top
-                  </span>
-                </div>
-                <input
-                  id="template-start-slider"
-                  type="range"
-                  min={MIN_HEADER_TOP_PERCENT}
-                  max={MAX_HEADER_TOP_PERCENT}
-                  step={1}
-                  value={clampHeaderTopPercent(
-                    template.headerTopPercent ?? DEFAULT_HEADER_TOP_PERCENT
-                  )}
-                  onChange={(e) => void handleHeaderTopChange(Number(e.target.value))}
-                  className="mt-2 w-full accent-[#5C0A1E] cursor-pointer"
-                />
-                <p className="mt-1 text-[11px] text-[#2B2118]/70">
-                  Set once so schedule text begins cleanly below your top letterhead area.
-                </p>
-              </div>
+            <div className="border-t border-[#E8D5A3]/70 pt-3 text-sm text-[#2B2118]/85 space-y-1">
+              <p className="font-semibold text-[#5C0A1E]">
+                Upload is locked while a template is active.
+              </p>
+              <p className="break-all text-xs text-[#2B2118]/75">
+                File: <span className="font-medium text-[#2B2118]">{template.fileName}</span> ·{' '}
+                <span className="tabular-nums">
+                  {template.width} × {template.height} px
+                </span>
+              </p>
             </div>
           )}
 
@@ -307,6 +309,73 @@ export const TemplateManager: React.FC = () => {
             <p className="text-xs text-[#2B2118]/65">
               Recommended: A4 portrait letterhead image (PNG or JPG, up to 15 MB).
             </p>
+          )}
+
+          {!loading && (
+            <div className="rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/70 p-3.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <label
+                  htmlFor="template-start-slider"
+                  className="text-xs font-bold text-[#5C0A1E]"
+                >
+                  Schedule Writing Start Position
+                </label>
+                <span
+                  data-testid="settings-start-percent-value"
+                  className="text-xs font-bold tabular-nums text-[#0B3D2E]"
+                >
+                  {clampHeaderTopPercent(startPercent)}% from top
+                </span>
+              </div>
+
+              <div className="mt-2 flex items-center gap-3">
+                <input
+                  id="template-start-slider"
+                  type="range"
+                  min={MIN_HEADER_TOP_PERCENT}
+                  max={MAX_HEADER_TOP_PERCENT}
+                  step={1}
+                  value={clampHeaderTopPercent(startPercent)}
+                  disabled={loading || startLocked}
+                  onChange={(e) => void handleHeaderTopChange(Number(e.target.value))}
+                  className="min-w-0 flex-1 accent-[#5C0A1E] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                />
+
+                <button
+                  type="button"
+                  data-testid="settings-start-lock-button"
+                  disabled={loading}
+                  aria-pressed={startLocked}
+                  aria-label={
+                    startLocked
+                      ? 'Unlock schedule start position slider'
+                      : 'Lock schedule start position slider'
+                  }
+                  onClick={() => void handleToggleStartLock()}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 ${
+                    startLocked
+                      ? 'border-[#5C0A1E] bg-[#5C0A1E] text-[#FFF8EC] hover:bg-[#5C0A1E]/90'
+                      : 'border-[#0B3D2E]/40 bg-[#FFFFFF] text-[#0B3D2E] hover:bg-[#0B3D2E] hover:text-[#FFF8EC]'
+                  }`}
+                >
+                  {startLocked ? (
+                    <>
+                      <Unlock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Unlock</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Lock</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <p className="mt-1 text-[11px] text-[#2B2118]/70">
+                Set once so schedule text begins cleanly below your top letterhead area.
+              </p>
+            </div>
           )}
         </div>
 
@@ -329,9 +398,7 @@ export const TemplateManager: React.FC = () => {
                 <div
                   aria-hidden="true"
                   style={{
-                    top: `${clampHeaderTopPercent(
-                      template.headerTopPercent ?? DEFAULT_HEADER_TOP_PERCENT
-                    )}%`,
+                    top: `${clampHeaderTopPercent(startPercent)}%`,
                   }}
                   className="pointer-events-none absolute left-0 right-0 border-t-2 border-dashed border-[#0B3D2E]"
                 >

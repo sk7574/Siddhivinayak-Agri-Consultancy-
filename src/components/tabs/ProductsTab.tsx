@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Package, Plus, Sprout, X} from 'lucide-react';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   addBasalDose,
   addProduct,
@@ -11,8 +12,10 @@ import {
   updateProduct,
 } from '../../db/storage';
 import {
+  DOSE_VALUE_ERROR_MESSAGE,
   applyRecordUpdate,
   formatSmartDose,
+  isValidPositiveDoseRaw,
   removeRecordById,
   validateProductInput,
   type FormulationType,
@@ -53,6 +56,7 @@ export const ProductsTab: React.FC = () => {
   const [productFormulation, setProductFormulation] = useState<FormulationType>('Powder');
   const [productInfo, setProductInfo] = useState('');
   const [productFormError, setProductFormError] = useState<string | null>(null);
+  const [productDoseError, setProductDoseError] = useState<string | null>(null);
   const [productSaving, setProductSaving] = useState(false);
 
   // Add Basal Dose form state (completely separate, no Spray/Drip category)
@@ -61,6 +65,7 @@ export const ProductsTab: React.FC = () => {
   const [basalFormulation, setBasalFormulation] = useState<FormulationType>('Powder');
   const [basalInfo, setBasalInfo] = useState('');
   const [basalFormError, setBasalFormError] = useState<string | null>(null);
+  const [basalDoseError, setBasalDoseError] = useState<string | null>(null);
   const [basalSaving, setBasalSaving] = useState(false);
 
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -79,12 +84,20 @@ export const ProductsTab: React.FC = () => {
   const [editFormulation, setEditFormulation] = useState<FormulationType>('Powder');
   const [editInfo, setEditInfo] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
+  const [editDoseError, setEditDoseError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
   // Delete modal state
   const [deleting, setDeleting] = useState<DeletingState | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+
+  useBackNavigationLayer(editing !== null, () => {
+    if (!editSaving) setEditing(null);
+  });
+  useBackNavigationLayer(deleting !== null, () => {
+    if (!deletePending) setDeleting(null);
+  });
 
   useEffect(() => {
     let active = true;
@@ -110,6 +123,7 @@ export const ProductsTab: React.FC = () => {
   const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setProductFormError(null);
+    setProductDoseError(null);
     setStatusNotice(null);
 
     const validated = validateProductInput(
@@ -124,7 +138,14 @@ export const ProductsTab: React.FC = () => {
     );
 
     if (!validated.ok) {
-      setProductFormError(validated.error);
+      if (validated.field === 'dose') {
+        setProductDoseError(validated.error);
+      } else {
+        setProductFormError(validated.error);
+        if (!isValidPositiveDoseRaw(productDoseRaw)) {
+          setProductDoseError(DOSE_VALUE_ERROR_MESSAGE);
+        }
+      }
       return;
     }
 
@@ -141,6 +162,7 @@ export const ProductsTab: React.FC = () => {
       setProductCategory(null);
       setProductName('');
       setProductDoseRaw('');
+      setProductDoseError(null);
       setProductInfo('');
       setSavedSubTab('products');
       setStatusNotice(
@@ -156,6 +178,7 @@ export const ProductsTab: React.FC = () => {
   const handleAddBasal = async (e: React.FormEvent) => {
     e.preventDefault();
     setBasalFormError(null);
+    setBasalDoseError(null);
     setStatusNotice(null);
 
     const validated = validateProductInput({
@@ -166,7 +189,14 @@ export const ProductsTab: React.FC = () => {
     });
 
     if (!validated.ok) {
-      setBasalFormError(validated.error);
+      if (validated.field === 'dose') {
+        setBasalDoseError(validated.error);
+      } else {
+        setBasalFormError(validated.error);
+        if (!isValidPositiveDoseRaw(basalDoseRaw)) {
+          setBasalDoseError(DOSE_VALUE_ERROR_MESSAGE);
+        }
+      }
       return;
     }
 
@@ -181,6 +211,7 @@ export const ProductsTab: React.FC = () => {
       setBasalDoses((prev) => [created, ...prev]);
       setBasalName('');
       setBasalDoseRaw('');
+      setBasalDoseError(null);
       setBasalInfo('');
       setSavedSubTab('basal');
       setStatusNotice(
@@ -205,6 +236,7 @@ export const ProductsTab: React.FC = () => {
     setEditFormulation(item.formulation);
     setEditInfo(item.information);
     setEditError(null);
+    setEditDoseError(null);
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
@@ -213,6 +245,7 @@ export const ProductsTab: React.FC = () => {
 
     const isProduct = editing.kind === 'products';
     setEditError(null);
+    setEditDoseError(null);
     const validated = validateProductInput(
       {
         name: editName,
@@ -225,7 +258,14 @@ export const ProductsTab: React.FC = () => {
     );
 
     if (!validated.ok) {
-      setEditError(validated.error);
+      if (validated.field === 'dose') {
+        setEditDoseError(validated.error);
+      } else {
+        setEditError(validated.error);
+        if (!isValidPositiveDoseRaw(editDoseRaw)) {
+          setEditDoseError(DOSE_VALUE_ERROR_MESSAGE);
+        }
+      }
       return;
     }
 
@@ -387,10 +427,16 @@ export const ProductsTab: React.FC = () => {
                 infoPlaceholder="Optional usage notes or crop stage guidance"
                 name={productName}
                 doseRaw={productDoseRaw}
+                doseError={productDoseError}
                 formulation={productFormulation}
                 information={productInfo}
                 onNameChange={setProductName}
-                onDoseChange={setProductDoseRaw}
+                onDoseChange={(val) => {
+                  setProductDoseRaw(val);
+                  if (productDoseError && isValidPositiveDoseRaw(val)) {
+                    setProductDoseError(null);
+                  }
+                }}
                 onFormulationChange={setProductFormulation}
                 onInfoChange={setProductInfo}
                 accentRingClass="focus:border-[#5C0A1E]"
@@ -454,10 +500,16 @@ export const ProductsTab: React.FC = () => {
                 infoPlaceholder="Optional basal application notes"
                 name={basalName}
                 doseRaw={basalDoseRaw}
+                doseError={basalDoseError}
                 formulation={basalFormulation}
                 information={basalInfo}
                 onNameChange={setBasalName}
-                onDoseChange={setBasalDoseRaw}
+                onDoseChange={(val) => {
+                  setBasalDoseRaw(val);
+                  if (basalDoseError && isValidPositiveDoseRaw(val)) {
+                    setBasalDoseError(null);
+                  }
+                }}
                 onFormulationChange={setBasalFormulation}
                 onInfoChange={setBasalInfo}
                 accentRingClass="focus:border-[#0B3D2E]"
@@ -601,10 +653,16 @@ export const ProductsTab: React.FC = () => {
                 }
                 name={editName}
                 doseRaw={editDoseRaw}
+                doseError={editDoseError}
                 formulation={editFormulation}
                 information={editInfo}
                 onNameChange={setEditName}
-                onDoseChange={setEditDoseRaw}
+                onDoseChange={(val) => {
+                  setEditDoseRaw(val);
+                  if (editDoseError && isValidPositiveDoseRaw(val)) {
+                    setEditDoseError(null);
+                  }
+                }}
                 onFormulationChange={setEditFormulation}
                 onInfoChange={setEditInfo}
                 accentRingClass={

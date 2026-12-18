@@ -2,11 +2,13 @@ import {normalizeScheduleDateDisplay} from './scheduleLogic';
 
 export function buildScheduleImageFilename(farmerName: string, firstDate?: string): string {
   const cleanFarmer = farmerName
+    .normalize('NFC')
     .trim()
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/^\p{M}+/u, '');
   const normalizedDate = firstDate ? normalizeScheduleDateDisplay(firstDate) : '';
-  const cleanDate = normalizedDate.replace(/[^A-Za-z0-9]+/g, '');
+  const cleanDate = normalizedDate.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
   const parts = [cleanFarmer, cleanDate].filter(Boolean);
   return parts.length > 0 ? `${parts.join('_')}.png` : 'Schedule.png';

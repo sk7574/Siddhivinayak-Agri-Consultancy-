@@ -180,3 +180,58 @@ test('computeHomeDashboardStats aggregates product counts, schedule metrics, 7-d
   assert.equal(formatRelativeUpcomingDay(1), 'Tomorrow');
   assert.equal(formatRelativeUpcomingDay(5), 'In 5 days');
 });
+
+test('computeHomeDashboardStats counts all 3 categories on a combined schedule, labels each Upcoming date accurately, and preserves legacy records', () => {
+  const now = new Date(2026, 11, 17, 15, 0).getTime();
+
+  const history: HistoryRecord[] = [
+    // New 3-category combined schedule
+    makeHistory({
+      id: 'h_combo',
+      farmerName: 'Rajeshwar More',
+      sharedAt: new Date(2026, 11, 17, 14, 0).getTime(),
+      dateCount: 3,
+      category: 'spray',
+      categories: ['spray', 'basal', 'drip'],
+      scheduleDates: ['18 Dec 2026', '20 Dec 2026', '22 Dec 2026'],
+      categoryDates: [
+        {category: 'spray', date: '18 Dec 2026'},
+        {category: 'basal', date: '20 Dec 2026'},
+        {category: 'drip', date: '22 Dec 2026'},
+      ],
+    }),
+    // Legacy single-category record without categories/categoryDates
+    makeHistory({
+      id: 'h_legacy',
+      farmerName: 'Old Farmer',
+      sharedAt: new Date(2026, 11, 16, 12, 0).getTime(),
+      dateCount: 1,
+      category: 'drip',
+      scheduleDates: ['24 Dec 2026'],
+    }),
+  ];
+
+  const stats = computeHomeDashboardStats([], [], history, now);
+
+  assert.equal(stats.totalSchedulesShared, 2);
+  assert.deepEqual(stats.categoryDistribution, {
+    spray: 1,
+    basal: 1,
+    drip: 2, // 1 from combo + 1 from legacy
+    total: 4,
+  });
+
+  assert.equal(stats.recentSchedules[0].categoryLabel, 'Spray · Basal Dose · Drip');
+  assert.equal(stats.recentSchedules[1].categoryLabel, 'Drip');
+
+  assert.deepEqual(
+    stats.upcomingDates.map((u) => [u.farmerName, u.categoryLabel, u.dateText]),
+    [
+      ['Rajeshwar More', 'Spray', '18 Dec 2026'],
+      ['Rajeshwar More', 'Basal Dose', '20 Dec 2026'],
+      ['Rajeshwar More', 'Drip', '22 Dec 2026'],
+      ['Old Farmer', 'Drip', '24 Dec 2026'],
+    ]
+  );
+});
+

@@ -15,7 +15,7 @@ import {
   type TemplateRecord,
 } from './templateLogic';
 
-const FONT_STACK = `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+const FONT_STACK = `'Plus Jakarta Sans', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -73,7 +73,11 @@ export async function renderScheduleToA4Canvas(
   if (typeof document !== 'undefined' && 'fonts' in document) {
     try {
       await Promise.race([
-        document.fonts.ready,
+        Promise.all([
+          document.fonts.ready,
+          document.fonts.load('700 54px "Noto Sans Devanagari"', 'रमेश'),
+          document.fonts.load('600 31px "Noto Sans Devanagari"', 'रमेश'),
+        ]),
         new Promise<void>((resolve) => setTimeout(resolve, 400)),
       ]);
     } catch {

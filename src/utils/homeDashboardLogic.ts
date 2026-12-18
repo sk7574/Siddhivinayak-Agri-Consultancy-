@@ -181,6 +181,43 @@ export function formatCategoryDisplayLabel(category?: ScheduleCategory | null): 
   return 'Schedule';
 }
 
+export function getHistoryRecordCategories(item: HistoryRecord): ScheduleCategory[] {
+  const seen = new Set<ScheduleCategory>();
+
+  if (Array.isArray(item.categories)) {
+    for (const cat of item.categories) {
+      if (cat === 'spray' || cat === 'basal' || cat === 'drip') {
+        seen.add(cat);
+      }
+    }
+  }
+
+  if (seen.size === 0 && Array.isArray(item.categoryDates)) {
+    for (const entry of item.categoryDates) {
+      if (
+        entry &&
+        (entry.category === 'spray' || entry.category === 'basal' || entry.category === 'drip')
+      ) {
+        seen.add(entry.category);
+      }
+    }
+  }
+
+  if (seen.size === 0 && (item.category === 'spray' || item.category === 'basal' || item.category === 'drip')) {
+    seen.add(item.category);
+  }
+
+  return (['spray', 'basal', 'drip'] as const).filter((cat) => seen.has(cat));
+}
+
+export function formatHistoryRecordCategoriesLabel(item: HistoryRecord): string {
+  const categories = getHistoryRecordCategories(item);
+  if (categories.length === 0) {
+    return 'Schedule';
+  }
+  return categories.map((cat) => formatCategoryDisplayLabel(cat)).join(' · ');
+}
+
 function toLocalDateKey(timestamp: number): string {
   const d = new Date(timestamp);
   const y = d.getFullYear();
@@ -254,9 +291,12 @@ export function computeHomeDashboardStats(
       farmerSet.add(normalizedFarmer);
     }
 
-    if (item.category === 'spray') spraySchedules += 1;
-    else if (item.category === 'drip') dripSchedules += 1;
-    else if (item.category === 'basal') basalSchedules += 1;
+    const categories = getHistoryRecordCategories(item);
+    for (const cat of categories) {
+      if (cat === 'spray') spraySchedules += 1;
+      else if (cat === 'drip') dripSchedules += 1;
+      else if (cat === 'basal') basalSchedules += 1;
+    }
   }
 
   for (const point of last7DaysSeries) {
@@ -266,11 +306,13 @@ export function computeHomeDashboardStats(
   const sortedHistory = [...history].sort((a, b) => b.sharedAt - a.sharedAt);
 
   const recentSchedules: RecentScheduleItem[] = sortedHistory.slice(0, 5).map((item) => {
-    const firstScheduleDate = item.scheduleDates?.find((d) => d.trim().length > 0)?.trim();
+    const firstCategoryDate = item.categoryDates?.find((d) => d.date.trim().length > 0)?.date.trim();
+    const firstScheduleDate =
+      firstCategoryDate || item.scheduleDates?.find((d) => d.trim().length > 0)?.trim();
     return {
       id: item.id,
       farmerName: item.farmerName,
-      categoryLabel: formatCategoryDisplayLabel(item.category),
+      categoryLabel: formatHistoryRecordCategoriesLabel(item),
       dateLabel: firstScheduleDate || formatShortCalendarDate(item.sharedAt),
       sharedAt: item.sharedAt,
     };
@@ -278,6 +320,26 @@ export function computeHomeDashboardStats(
 
   const upcomingRaw: UpcomingScheduleDateItem[] = [];
   for (const item of sortedHistory) {
+    if (Array.isArray(item.categoryDates) && item.categoryDates.length > 0) {
+      for (let idx = 0; idx < item.categoryDates.length; idx += 1) {
+        const entry = item.categoryDates[idx];
+        const dateText = entry?.date?.trim() ?? '';
+        const ts = parseScheduleDateToTimestamp(dateText);
+        if (ts !== null && ts >= startOfToday) {
+          const daysUntil = Math.round((ts - startOfToday) / msPerDay);
+          upcomingRaw.push({
+            key: `${item.id}_${entry.category}_${idx}_${dateText}`,
+            farmerName: item.farmerName,
+            categoryLabel: formatCategoryDisplayLabel(entry.category),
+            dateText: formatShortCalendarDate(ts),
+            timestamp: ts,
+            daysUntil,
+          });
+        }
+      }
+      continue;
+    }
+
     const dates = item.scheduleDates ?? [];
     for (let idx = 0; idx < dates.length; idx += 1) {
       const dateText = dates[idx].trim();

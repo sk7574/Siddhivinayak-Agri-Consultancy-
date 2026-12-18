@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Download,
+  Lock,
   Share2,
   SlidersHorizontal,
   Trash2,
@@ -12,22 +13,26 @@ import {
 } from 'lucide-react';
 import {
   addHistoryEntry,
-  getScheduleFontPercent,
+  getScheduleSliderSettings,
   getTemplateImage,
   setScheduleFontPercent,
   updateTemplateHeaderTopPercent,
 } from '../../db/storage';
 import {renderScheduleToA4Canvas} from '../../utils/a4CanvasRenderer';
 import {A4_HEIGHT, A4_WIDTH, type A4LayoutPlan} from '../../utils/a4LayoutEngine';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {normalizeHistoryFarmerName} from '../../utils/historyLogic';
+import {DoseWarningDialog} from './DoseWarningDialog';
 import {
+  buildHistoryCategoryMetadata,
   commitCurrentCategoryToDraft,
-  getAllScheduleDatesAcrossDraft,
   getDateBlockChannelItems,
   getEffectiveCategorySections,
   getFirstScheduleDateAcrossDraft,
   getScheduleCategoryLabel,
+  getScheduleZeroOrEmptyDoseIssues,
   type ScheduleCategory,
+  type ScheduleDoseIssue,
   type ScheduleDraft,
 } from '../../utils/scheduleLogic';
 import {
@@ -69,11 +74,17 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [topPercent, setTopPercent] = useState<number>(DEFAULT_HEADER_TOP_PERCENT);
   const [fontPercent, setFontPercent] = useState<number>(DEFAULT_SCHEDULE_FONT_PERCENT);
+  const [startLocked, setStartLocked] = useState<boolean>(false);
+  const [fontLocked, setFontLocked] = useState<boolean>(false);
   const [layoutPlan, setLayoutPlan] = useState<A4LayoutPlan | null>(null);
   const [renderError, setRenderError] = useState('');
   const [actionStatus, setActionStatus] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [pendingDeleteSection, setPendingDeleteSection] = useState<ScheduleCategory | null>(null);
+  const [doseWarnings, setDoseWarnings] = useState<ScheduleDoseIssue[]>([]);
+
+  useBackNavigationLayer(pendingDeleteSection !== null, () => setPendingDeleteSection(null));
+  useBackNavigationLayer(doseWarnings.length > 0, () => setDoseWarnings([]));
 
   const previewDraft = useMemo(() => commitCurrentCategoryToDraft(draft), [draft]);
   const orderedSections = useMemo(
@@ -85,18 +96,16 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
     let active = true;
     const load = async () => {
       try {
-        const [storedTemplate, storedFont] = await Promise.all([
+        const [storedTemplate, settings] = await Promise.all([
           getTemplateImage(),
-          getScheduleFontPercent(),
+          getScheduleSliderSettings(),
         ]);
         if (active) {
           setTemplate(storedTemplate);
-          if (storedTemplate) {
-            setTopPercent(
-              clampHeaderTopPercent(storedTemplate.headerTopPercent ?? DEFAULT_HEADER_TOP_PERCENT)
-            );
-          }
-          setFontPercent(clampScheduleFontPercent(storedFont));
+          setTopPercent(clampHeaderTopPercent(settings.startPositionPercent));
+          setStartLocked(settings.startPositionLocked);
+          setFontPercent(clampScheduleFontPercent(settings.fontPercent));
+          setFontLocked(settings.fontLocked);
         }
       } catch {
         if (active) {
@@ -147,21 +156,21 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
   }, [previewDraft, template, topPercent, fontPercent, loadingSettings]);
 
   const handleSliderChange = async (value: number) => {
+    if (startLocked) return;
     const clamped = clampHeaderTopPercent(value);
     setTopPercent(clamped);
-    if (template) {
-      try {
-        const updated = await updateTemplateHeaderTopPercent(clamped);
-        if (updated) {
-          setTemplate(updated);
-        }
-      } catch {
-        // Keep preview responsive
+    try {
+      const updated = await updateTemplateHeaderTopPercent(clamped);
+      if (updated) {
+        setTemplate(updated);
       }
+    } catch {
+      // Keep preview responsive
     }
   };
 
   const handleFontSliderChange = async (value: number) => {
+    if (fontLocked) return;
     const clamped = clampScheduleFontPercent(value);
     setFontPercent(clamped);
     try {
@@ -204,13 +213,7 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
       blobToDataUrl(blob),
       Promise.resolve(generateThumbnailDataUrl(canvas)),
     ]);
-    const scheduleDates = getAllScheduleDatesAcrossDraft(activeDraft);
-    const sections = getEffectiveCategorySections(activeDraft);
-    const totalDateCount =
-      sections.length > 0
-        ? sections.reduce((sum, sec) => sum + sec.dates.length, 0)
-        : activeDraft.dates.length;
-    const primaryCategory = activeDraft.category ?? sections[0]?.category ?? null;
+    const meta = buildHistoryCategoryMetadata(activeDraft);
 
     await addHistoryEntry({
       farmerName: normalizeHistoryFarmerName(activeDraft.farmerName),
@@ -221,13 +224,20 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
       thumbnailDataUrl,
       imageWidth: A4_WIDTH,
       imageHeight: A4_HEIGHT,
-      dateCount: totalDateCount,
-      category: primaryCategory,
-      scheduleDates,
+      dateCount: meta.totalDateCount,
+      category: meta.primaryCategory,
+      categories: meta.categories,
+      scheduleDates: meta.scheduleDates,
+      categoryDates: meta.categoryDates,
     });
   };
 
   const handleShareImage = async () => {
+    const doseIssues = getScheduleZeroOrEmptyDoseIssues(previewDraft, {scope: 'all'});
+    if (doseIssues.length > 0) {
+      setDoseWarnings(doseIssues);
+      return;
+    }
     if (!canExport) return;
     setRenderError('');
     setActionStatus('');
@@ -259,6 +269,11 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
   };
 
   const handleDownloadImage = async () => {
+    const doseIssues = getScheduleZeroOrEmptyDoseIssues(previewDraft, {scope: 'all'});
+    if (doseIssues.length > 0) {
+      setDoseWarnings(doseIssues);
+      return;
+    }
     if (!canExport) return;
     setRenderError('');
     setActionStatus('');
@@ -447,6 +462,14 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
               >
                 <Type className="h-4 w-4 shrink-0 text-[#0B3D2E]" />
                 <span>Schedule Font Size</span>
+                {fontLocked && (
+                  <span
+                    data-testid="preview-font-locked-badge"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#5C0A1E]"
+                  >
+                    (<Lock className="h-3 w-3 shrink-0" /> Locked)
+                  </span>
+                )}
               </label>
               <span
                 data-testid="preview-font-percent-value"
@@ -462,8 +485,9 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
               max={MAX_SCHEDULE_FONT_PERCENT}
               step={5}
               value={fontPercent}
+              disabled={loadingSettings || fontLocked}
               onChange={(e) => void handleFontSliderChange(Number(e.target.value))}
-              className="mt-2.5 w-full accent-[#5C0A1E] cursor-pointer"
+              className="mt-2.5 w-full accent-[#5C0A1E] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             />
             <p className="mt-1 text-xs text-[#2B2118]/75">
               Applies only to A4 schedule preview &amp; shared image (80%–200%, default 130%).
@@ -478,8 +502,19 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
               >
                 <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#0B3D2E]" />
                 <span>Schedule Start Position</span>
+                {startLocked && (
+                  <span
+                    data-testid="preview-start-locked-badge"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#5C0A1E]"
+                  >
+                    (<Lock className="h-3 w-3 shrink-0" /> Locked)
+                  </span>
+                )}
               </label>
-              <span className="text-sm font-bold tabular-nums text-[#0B3D2E]">
+              <span
+                data-testid="preview-start-percent-value"
+                className="text-sm font-bold tabular-nums text-[#0B3D2E]"
+              >
                 {topPercent}% from top
               </span>
             </div>
@@ -490,8 +525,9 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
               max={MAX_HEADER_TOP_PERCENT}
               step={1}
               value={topPercent}
+              disabled={loadingSettings || startLocked}
               onChange={(e) => void handleSliderChange(Number(e.target.value))}
-              className="mt-2.5 w-full accent-[#5C0A1E] cursor-pointer"
+              className="mt-2.5 w-full accent-[#5C0A1E] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             />
             <p className="mt-1 text-xs text-[#2B2118]/75">
               Sets how far down the A4 page schedule writing begins below top template area.
@@ -606,6 +642,14 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
           </div>
         </div>
       )}
+
+      <DoseWarningDialog
+        issues={doseWarnings}
+        onClose={() => {
+          setDoseWarnings([]);
+          onBackToEdit();
+        }}
+      />
     </div>
   );
 };

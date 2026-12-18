@@ -22,6 +22,19 @@ test('buildScheduleImageFilename formats FarmerName + first Date and strips spac
   );
   assert.equal(buildScheduleImageFilename('Ramesh Patil', ''), 'Ramesh_Patil.png');
   assert.equal(buildScheduleImageFilename('   ', '   '), 'Schedule.png');
+  assert.equal(
+    buildScheduleImageFilename('रमेश पाटील', '18 Dec 2026'),
+    'रमेश_पाटील_18Dec2026.png'
+  );
+  assert.equal(
+    buildScheduleImageFilename('रमेश पाटील', '18/06/2026'),
+    'रमेश_पाटील_18Jun2026.png'
+  );
+  assert.equal(
+    buildScheduleImageFilename('श्री. ज्ञानेश्वर शिंदे (प्लॉट २)', '2026-06-18'),
+    'श्री_ज्ञानेश्वर_शिंदे_प्लॉट_२_18Jun2026.png'
+  );
+  assert.equal(buildScheduleImageFilename('रमेश पाटील', ''), 'रमेश_पाटील.png');
 });
 
 test('buildImageOnlySharePayload strictly includes only files and never text, title, or url', () => {

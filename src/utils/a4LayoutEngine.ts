@@ -101,6 +101,14 @@ export interface A4LayoutPlan {
   dividersX: number[];
 }
 
+function splitGraphemes(word: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
+    return Array.from(segmenter.segment(word), (s) => s.segment);
+  }
+  return Array.from(word);
+}
+
 function splitWordToFit(
   word: string,
   maxWidth: number,
@@ -110,7 +118,7 @@ function splitWordToFit(
 ): string[] {
   const parts: string[] = [];
   let current = '';
-  for (const ch of word) {
+  for (const ch of splitGraphemes(word)) {
     const candidate = current + ch;
     if (current.length > 0 && measureText(candidate, fontSize, weight) > maxWidth) {
       parts.push(current);
@@ -132,7 +140,7 @@ export function wrapTextLines(
   weight: FontWeight,
   measureText: TextMeasureFn
 ): string[] {
-  const cleaned = text.trim();
+  const cleaned = text.normalize('NFC').trim();
   if (!cleaned) return [''];
 
   const words = cleaned.split(/\s+/);
@@ -240,7 +248,7 @@ function buildPlanAtFontPercent(
   const dateBlockGap = Math.max(14, Math.round(30 * scale));
   const doseGap = Math.max(18, Math.round(28 * scale));
 
-  const trimmedFarmer = draft.farmerName.trim();
+  const trimmedFarmer = draft.farmerName.normalize('NFC').trim();
   const farmerText = trimmedFarmer ? `Farmer: ${trimmedFarmer}` : 'Unnamed Farmer';
   const farmerLines = wrapTextLines(farmerText, contentWidth, farmerFontSize, 700, measureText);
   const farmerY = startY + farmerFontSize;

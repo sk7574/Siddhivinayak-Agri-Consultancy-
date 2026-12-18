@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {CheckCircle2, Download, Smartphone} from 'lucide-react';
+import {useBackNavigationLayer} from '../hooks/useBackNavigationLayer';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -9,6 +10,8 @@ interface PWAInstallButtonProps {
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({compact = false}) => {
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  useBackNavigationLayer(showIOSGuide, () => setShowIOSGuide(false));
 
   if (isInstalled) {
     if (compact) return null;

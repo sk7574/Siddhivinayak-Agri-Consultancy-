@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DOSE_VALUE_ERROR_MESSAGE,
   applyRecordUpdate,
   filterAndSortCatalog,
   formatSmartDose,
@@ -37,6 +38,7 @@ test('validateProductInput validates required fields, mandatory category, and tr
   );
   assert.deepEqual(missingCategory, {
     ok: false,
+    field: 'category',
     error: 'Pehle Spray ya Drip select karo',
   });
 
@@ -48,13 +50,58 @@ test('validateProductInput validates required fields, mandatory category, and tr
   });
   assert.equal(missingName.ok, false);
 
-  const invalidDose = validateProductInput({
+  for (const badDose of ['0', '0.0', '', '   ', '-1', '-0.5']) {
+    const invalidDose = validateProductInput({
+      name: 'Copper Oxychloride',
+      doseRaw: badDose,
+      formulation: 'Powder',
+      information: '',
+      category: 'Spray',
+    });
+    assert.deepEqual(invalidDose, {
+      ok: false,
+      field: 'dose',
+      error: DOSE_VALUE_ERROR_MESSAGE,
+    });
+  }
+
+  const decimalDose = validateProductInput(
+    {
+      name: 'Copper Oxychloride',
+      doseRaw: '0.5',
+      formulation: 'Powder',
+      information: '',
+      category: 'Spray',
+    },
+    {requireCategory: true}
+  );
+  assert.deepEqual(decimalDose, {
+    ok: true,
     name: 'Copper Oxychloride',
-    doseRaw: '0',
+    doseValue: 0.5,
     formulation: 'Powder',
     information: '',
+    category: 'Spray',
   });
-  assert.equal(invalidDose.ok, false);
+
+  const hundredDose = validateProductInput(
+    {
+      name: 'Humic Acid',
+      doseRaw: '100',
+      formulation: 'Liquid',
+      information: '',
+      category: 'Drip',
+    },
+    {requireCategory: true}
+  );
+  assert.deepEqual(hundredDose, {
+    ok: true,
+    name: 'Humic Acid',
+    doseValue: 100,
+    formulation: 'Liquid',
+    information: '',
+    category: 'Drip',
+  });
 
   const validProduct = validateProductInput(
     {

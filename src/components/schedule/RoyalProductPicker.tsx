@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {ChevronDown, Plus, Search, X} from 'lucide-react';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   filterAndSortCatalog,
   formatSmartDose,
@@ -35,6 +36,8 @@ export const RoyalProductPicker: React.FC<RoyalProductPickerProps> = ({
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<ProductSortFilter>('recent_added');
+
+  useBackNavigationLayer(open, () => setOpen(false));
 
   useEffect(() => {
     if (!open) {

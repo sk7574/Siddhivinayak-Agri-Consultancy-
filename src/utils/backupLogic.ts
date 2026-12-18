@@ -18,6 +18,9 @@ export interface AppBackupPayload {
   template: TemplateRecord | null;
   history: HistoryRecord[];
   scheduleFontPercent?: number;
+  scheduleFontLocked?: boolean;
+  scheduleStartPositionPercent?: number;
+  scheduleStartPositionLocked?: boolean;
 }
 
 export function buildBackupFilename(now: number = Date.now()): string {
@@ -98,6 +101,17 @@ export function parseAndValidateBackupJson(
     typeof parsed.scheduleFontPercent === 'number' && Number.isFinite(parsed.scheduleFontPercent)
       ? parsed.scheduleFontPercent
       : undefined;
+  const scheduleFontLocked =
+    typeof parsed.scheduleFontLocked === 'boolean' ? parsed.scheduleFontLocked : undefined;
+  const scheduleStartPositionPercent =
+    typeof parsed.scheduleStartPositionPercent === 'number' &&
+    Number.isFinite(parsed.scheduleStartPositionPercent)
+      ? parsed.scheduleStartPositionPercent
+      : undefined;
+  const scheduleStartPositionLocked =
+    typeof parsed.scheduleStartPositionLocked === 'boolean'
+      ? parsed.scheduleStartPositionLocked
+      : undefined;
 
   return {
     ok: true,
@@ -112,6 +126,9 @@ export function parseAndValidateBackupJson(
       template: (parsed.template as TemplateRecord | null | undefined) ?? null,
       history: parsed.history as HistoryRecord[],
       ...(scheduleFontPercent !== undefined ? {scheduleFontPercent} : {}),
+      ...(scheduleFontLocked !== undefined ? {scheduleFontLocked} : {}),
+      ...(scheduleStartPositionPercent !== undefined ? {scheduleStartPositionPercent} : {}),
+      ...(scheduleStartPositionLocked !== undefined ? {scheduleStartPositionLocked} : {}),
     },
   };
 }

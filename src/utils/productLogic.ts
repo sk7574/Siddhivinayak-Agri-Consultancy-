@@ -49,6 +49,17 @@ export function formatSmartDose(doseValue: number, formulation: FormulationType)
   return `${formatCleanNumber(doseValue / 1000)} LTR`;
 }
 
+export const DOSE_VALUE_ERROR_MESSAGE = 'Dose Value Is 0 Chnge Before It';
+
+export function isValidPositiveDoseRaw(doseRaw: string): boolean {
+  const trimmed = doseRaw.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const doseValue = Number(trimmed);
+  return Number.isFinite(doseValue) && doseValue > 0;
+}
+
 export function validateProductInput(
   input: ProductDraftInput,
   options: ValidateProductOptions = {}
@@ -61,25 +72,25 @@ export function validateProductInput(
       information: string;
       category?: ProductCategory;
     }
-  | {ok: false; error: string} {
+  | {ok: false; error: string; field?: 'category' | 'name' | 'dose' | 'formulation'} {
   if (options.requireCategory) {
     if (input.category !== 'Spray' && input.category !== 'Drip') {
-      return {ok: false, error: 'Pehle Spray ya Drip select karo'};
+      return {ok: false, field: 'category', error: 'Pehle Spray ya Drip select karo'};
     }
   }
 
   const name = input.name.trim();
   if (!name) {
-    return {ok: false, error: 'Please enter a product name.'};
+    return {ok: false, field: 'name', error: 'Please enter a product name.'};
   }
 
-  const doseValue = Number(input.doseRaw);
-  if (!input.doseRaw.trim() || !Number.isFinite(doseValue) || doseValue <= 0) {
-    return {ok: false, error: 'Please enter a valid Dose/Praman greater than 0.'};
+  if (!isValidPositiveDoseRaw(input.doseRaw)) {
+    return {ok: false, field: 'dose', error: DOSE_VALUE_ERROR_MESSAGE};
   }
+  const doseValue = Number(input.doseRaw.trim());
 
   if (input.formulation !== 'Powder' && input.formulation !== 'Liquid') {
-    return {ok: false, error: 'Please select Powder or Liquid formulation.'};
+    return {ok: false, field: 'formulation', error: 'Please select Powder or Liquid formulation.'};
   }
 
   const category =

@@ -18,6 +18,38 @@ export interface TemplateRecord {
   updatedAt: number;
 }
 
+export interface SliderLockSettings {
+  fontPercent: number;
+  fontLocked: boolean;
+  startPositionPercent: number;
+  startPositionLocked: boolean;
+}
+
+export const DEFAULT_SLIDER_LOCK_SETTINGS: SliderLockSettings = {
+  fontPercent: DEFAULT_SCHEDULE_FONT_PERCENT,
+  fontLocked: false,
+  startPositionPercent: DEFAULT_HEADER_TOP_PERCENT,
+  startPositionLocked: false,
+};
+
+export function normalizeSliderLockSettings(
+  raw?: Partial<SliderLockSettings> | null,
+  fallbackStartPercent?: number
+): SliderLockSettings {
+  return {
+    fontPercent: clampScheduleFontPercent(
+      typeof raw?.fontPercent === 'number' ? raw.fontPercent : DEFAULT_SCHEDULE_FONT_PERCENT
+    ),
+    fontLocked: Boolean(raw?.fontLocked),
+    startPositionPercent: clampHeaderTopPercent(
+      typeof raw?.startPositionPercent === 'number'
+        ? raw.startPositionPercent
+        : fallbackStartPercent ?? DEFAULT_HEADER_TOP_PERCENT
+    ),
+    startPositionLocked: Boolean(raw?.startPositionLocked),
+  };
+}
+
 export function clampHeaderTopPercent(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_HEADER_TOP_PERCENT;
   return Math.min(MAX_HEADER_TOP_PERCENT, Math.max(MIN_HEADER_TOP_PERCENT, Math.round(value)));

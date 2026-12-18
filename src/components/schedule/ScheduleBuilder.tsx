@@ -12,6 +12,8 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
+import {DoseWarningDialog} from './DoseWarningDialog';
 import {RoyalProductPicker} from './RoyalProductPicker';
 import {ScheduleA4Preview} from './ScheduleA4Preview';
 import {
@@ -36,6 +38,7 @@ import {
   getLineDisplayDose,
   getSavedCategoriesInOrder,
   getScheduleCategoryLabel,
+  getScheduleZeroOrEmptyDoseIssues,
   hasUnsavedCategoryProgress,
   isCategorySaved,
   isLineDoseModified,
@@ -51,6 +54,7 @@ import {
   validateScheduleBeforePreview,
   type LineScope,
   type ScheduleCategory,
+  type ScheduleDoseIssue,
   type ScheduleDraft,
   type ScheduleLineItem,
 } from '../../utils/scheduleLogic';
@@ -79,7 +83,7 @@ const ScheduleLineRow: React.FC<ScheduleLineRowProps> = ({
           {item.name}
         </span>
         <span className="shrink-0 whitespace-nowrap text-sm sm:text-base font-bold tabular-nums text-[#5C0A1E]">
-          {getLineDisplayDose(item)}
+          {getLineDisplayDose(item) || (item.doseRaw.trim() === '' ? '—' : `0 ${baseUnitHint}`)}
         </span>
       </div>
 
@@ -146,9 +150,16 @@ export const ScheduleBuilder: React.FC = () => {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [doseWarnings, setDoseWarnings] = useState<ScheduleDoseIssue[]>([]);
   const [pendingCategorySwitch, setPendingCategorySwitch] = useState<ScheduleCategory | null>(null);
   const [pendingSectionDelete, setPendingSectionDelete] = useState<ScheduleCategory | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  useBackNavigationLayer(mode === 'preview', () => setMode('edit'));
+  useBackNavigationLayer(pendingCategorySwitch !== null, () => setPendingCategorySwitch(null));
+  useBackNavigationLayer(pendingSectionDelete !== null, () => setPendingSectionDelete(null));
+  useBackNavigationLayer(confirmClearAll, () => setConfirmClearAll(false));
+  useBackNavigationLayer(doseWarnings.length > 0, () => setDoseWarnings([]));
 
   useEffect(() => {
     saveActiveScheduleDraft(draft);
@@ -196,6 +207,12 @@ export const ScheduleBuilder: React.FC = () => {
 
   const confirmSaveAndSwitch = () => {
     if (!pendingCategorySwitch) return;
+    const doseIssues = getScheduleZeroOrEmptyDoseIssues(draft, {scope: 'all'});
+    if (doseIssues.length > 0) {
+      setPendingCategorySwitch(null);
+      setDoseWarnings(doseIssues);
+      return;
+    }
     setDraft((prev) => saveAndSwitchScheduleCategory(prev, pendingCategorySwitch, nextId('date')));
     setPendingCategorySwitch(null);
     setValidationError(null);
@@ -227,6 +244,12 @@ export const ScheduleBuilder: React.FC = () => {
   };
 
   const handleOpenPreview = () => {
+    const doseIssues = getScheduleZeroOrEmptyDoseIssues(draft, {scope: 'all'});
+    if (doseIssues.length > 0) {
+      setDoseWarnings(doseIssues);
+      setMode('edit');
+      return;
+    }
     const check = validateScheduleBeforePreview(draft);
     if (!check.ok) {
       setValidationError(check.error);
@@ -956,6 +979,8 @@ export const ScheduleBuilder: React.FC = () => {
           </div>
         </div>
       )}
+
+      <DoseWarningDialog issues={doseWarnings} onClose={() => setDoseWarnings([])} />
     </>
   );
 };

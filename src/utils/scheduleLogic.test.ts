@@ -5,6 +5,7 @@ import {
   addBasalToDraft,
   addNextDateBlock,
   addProductToDateBlock,
+  buildHistoryCategoryMetadata,
   clearAndSwitchScheduleCategory,
   commitCurrentCategoryToDraft,
   createInitialScheduleDraft,
@@ -18,6 +19,7 @@ import {
   getLineDisplayDose,
   getSavedCategoriesInOrder,
   getScheduleSummary,
+  getScheduleZeroOrEmptyDoseIssues,
   hasScheduleCategoryProgress,
   hasUnsavedCategoryProgress,
   isCategorySaved,
@@ -331,4 +333,86 @@ test('deleteSavedCategoryFromDraft deletes only target category and keeps others
   assert.equal(draft.category, 'spray');
   assert.equal(draft.dates[0].dateText, '18 Dec 2026');
 });
+
+test('zero or empty temporary dose never retains old doseValue and reports exact category, date, and product warnings', () => {
+  let draft = createInitialScheduleDraft('d_spray', 'spray');
+  draft.farmerName = 'Ramesh Patil';
+  draft = updateDateBlockText(draft, 'd_spray', '19/06/2026');
+  draft = addProductToDateBlock(
+    draft,
+    'd_spray',
+    'spray',
+    {...SAMPLE_DRIP_LIQUID, id: 'prod_humic', name: 'Humic Acid', category: 'Spray'},
+    'l_humic'
+  );
+
+  // Set dose to 0 -> old doseValue (2000) must NOT remain
+  draft = updateLineTemporaryDose(
+    draft,
+    {kind: 'date', dateId: 'd_spray', channel: 'spray'},
+    'l_humic',
+    '0'
+  );
+  assert.equal(draft.dates[0].sprayProducts[0].doseValue, 0);
+  assert.equal(getLineDisplayDose(draft.dates[0].sprayProducts[0]), '');
+
+  // Add second date under drip with empty dose after valid spray? First check current scope
+  const currentIssues = getScheduleZeroOrEmptyDoseIssues(draft, {scope: 'current'});
+  assert.deepEqual(
+    currentIssues.map((i) => i.message),
+    ['Warning: Spray - 19/06/2026 - Humic Acid ka dose 0 hai']
+  );
+
+  // Build valid spray, switch to drip, add empty dose and negative/zero basal
+  draft = updateLineTemporaryDose(
+    draft,
+    {kind: 'date', dateId: 'd_spray', channel: 'spray'},
+    'l_humic',
+    '500'
+  );
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'd_drip');
+  draft = updateDateBlockText(draft, 'd_drip', '21/06/2026');
+  draft = addProductToDateBlock(draft, 'd_drip', 'drip', SAMPLE_DRIP_LIQUID, 'l_drip');
+  draft = updateLineTemporaryDose(
+    draft,
+    {kind: 'date', dateId: 'd_drip', channel: 'drip'},
+    'l_drip',
+    ''
+  );
+  assert.equal(draft.dates[0].dripProducts[0].doseValue, 0);
+
+  const allIssues = getScheduleZeroOrEmptyDoseIssues(draft);
+  assert.deepEqual(
+    allIssues.map((i) => i.message),
+    ['Warning: Drip - 21/06/2026 - Humic Gold Liquid ka dose empty hai']
+  );
+});
+
+test('buildHistoryCategoryMetadata extracts all 3 categories and per-date category entries cleanly', () => {
+  let draft = createInitialScheduleDraft('d_drip', 'drip');
+  draft.farmerName = 'Rajeshwar More';
+  draft = updateDateBlockText(draft, 'd_drip', '22/12/2026');
+  draft = addProductToDateBlock(draft, 'd_drip', 'drip', SAMPLE_DRIP_LIQUID, 'ld1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'spray', 'd_spray');
+  draft = updateDateBlockText(draft, 'd_spray', '18/12/2026');
+  draft = addProductToDateBlock(draft, 'd_spray', 'spray', SAMPLE_SPRAY_POWDER, 'ls1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'd_basal');
+  draft = updateDateBlockText(draft, 'd_basal', '20/12/2026');
+  draft = addProductToDateBlock(draft, 'd_basal', 'basal', SAMPLE_BASAL, 'lb1');
+
+  const meta = buildHistoryCategoryMetadata(draft);
+  assert.deepEqual(meta.categories, ['spray', 'basal', 'drip']);
+  assert.equal(meta.primaryCategory, 'spray');
+  assert.equal(meta.totalDateCount, 3);
+  assert.deepEqual(meta.categoryDates, [
+    {category: 'spray', date: '18 Dec 2026'},
+    {category: 'basal', date: '20 Dec 2026'},
+    {category: 'drip', date: '22 Dec 2026'},
+  ]);
+  assert.deepEqual(meta.scheduleDates, ['18 Dec 2026', '20 Dec 2026', '22 Dec 2026']);
+});
+
+
 

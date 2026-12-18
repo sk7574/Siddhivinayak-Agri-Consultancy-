@@ -14,6 +14,7 @@ import {
   deleteHistoryEntry,
   getAllHistory,
 } from '../../db/storage';
+import {useBackNavigationLayer} from '../../hooks/useBackNavigationLayer';
 import {
   buildDeleteConfirmText,
   filterValidSelectedIds,
@@ -43,6 +44,11 @@ export const HistoryManager: React.FC = () => {
   const [modalSharing, setModalSharing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  useBackNavigationLayer(viewingItem !== null, () => setViewingItem(null));
+  useBackNavigationLayer(confirmDelete !== null, () => {
+    if (!isDeleting) setConfirmDelete(null);
+  });
 
   useEffect(() => {
     let active = true;

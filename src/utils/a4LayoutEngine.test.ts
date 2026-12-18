@@ -279,3 +279,23 @@ test('2 saved categories divide A4 into 2 equal columns with 1 divider, ignoring
   assert.equal(plan.fitsWithinPage, true);
 });
 
+test('Marathi (Devanagari) farmer name renders cleanly in layout plan and wraps long words without breaking matras', () => {
+  let draft = createInitialScheduleDraft('s1', 'spray');
+  draft.farmerName = 'रमेश पाटील';
+  draft = updateDateBlockText(draft, 's1', '18/06/2026');
+  draft = addProductToDateBlock(draft, 's1', 'spray', P1, 'ls1');
+
+  const plan = computeA4LayoutPlan(draft, 22, approxMeasure, 130);
+  assert.equal(plan.farmerText, 'Farmer: रमेश पाटील');
+  assert.deepEqual(plan.farmerLines, ['Farmer: रमेश पाटील']);
+  assert.equal(plan.fitsWithinPage, true);
+
+  // Verify grapheme wrapping never orphans combining Devanagari matras onto the next line
+  const narrowMeasure = (text: string) => Array.from(new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(text)).length * 20;
+  const wrapped = wrapTextLines('शेतकरीज्ञानेश्वरपाटील', 80, 40, 700, narrowMeasure);
+  assert.ok(wrapped.length > 1);
+  for (const part of wrapped) {
+    assert.equal(/^\p{M}/u.test(part), false, `Orphaned combining mark at start of line: ${part}`);
+  }
+});
+

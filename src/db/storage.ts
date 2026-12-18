@@ -19,7 +19,9 @@ import {
   clampHeaderTopPercent,
   clampScheduleFontPercent,
   DEFAULT_SCHEDULE_FONT_PERCENT,
+  normalizeSliderLockSettings,
   TEMPLATE_KEY,
+  type SliderLockSettings,
   type TemplateRecord,
 } from '../utils/templateLogic';
 
@@ -33,6 +35,9 @@ const STORE_HISTORY = 'history';
 const STORE_META = 'meta';
 const META_LAST_BACKUP_KEY = 'lastBackupAt';
 const META_SCHEDULE_FONT_KEY = 'scheduleFontPercent';
+const META_SCHEDULE_FONT_LOCKED_KEY = 'scheduleFontLocked';
+const META_SCHEDULE_START_POS_KEY = 'scheduleStartPosPercent';
+const META_SCHEDULE_START_LOCKED_KEY = 'scheduleStartPosLocked';
 
 const LS_ACCOUNT_KEY = 'sac_auth_account_v1';
 const LS_SESSION_KEY = 'sac_auth_session_v1';
@@ -456,11 +461,17 @@ export async function removeTemplateImage(): Promise<void> {
 export async function updateTemplateHeaderTopPercent(
   percent: number
 ): Promise<TemplateRecord | null> {
+  const locked = await idbGet<boolean>(STORE_META, META_SCHEDULE_START_LOCKED_KEY);
+  if (locked === true) {
+    return getTemplateImage();
+  }
+  const clamped = clampHeaderTopPercent(percent);
+  await idbPutOutOfLine(STORE_META, META_SCHEDULE_START_POS_KEY, clamped);
   const existing = await getTemplateImage();
   if (!existing) return null;
   const updated: TemplateRecord = {
     ...existing,
-    headerTopPercent: clampHeaderTopPercent(percent),
+    headerTopPercent: clamped,
     updatedAt: Date.now(),
   };
   await idbPutOutOfLine(STORE_TEMPLATE, TEMPLATE_KEY, updated);
@@ -540,20 +551,84 @@ export async function getScheduleFontPercent(): Promise<number> {
 }
 
 export async function setScheduleFontPercent(percent: number): Promise<number> {
+  const locked = await idbGet<boolean>(STORE_META, META_SCHEDULE_FONT_LOCKED_KEY);
+  if (locked === true) {
+    return getScheduleFontPercent();
+  }
   const clamped = clampScheduleFontPercent(percent);
   await idbPutOutOfLine(STORE_META, META_SCHEDULE_FONT_KEY, clamped);
   return clamped;
 }
 
+export async function getScheduleSliderSettings(): Promise<SliderLockSettings> {
+  const [fontPercent, fontLocked, startPosPercent, startPosLocked, template] = await Promise.all([
+    idbGet<number>(STORE_META, META_SCHEDULE_FONT_KEY),
+    idbGet<boolean>(STORE_META, META_SCHEDULE_FONT_LOCKED_KEY),
+    idbGet<number>(STORE_META, META_SCHEDULE_START_POS_KEY),
+    idbGet<boolean>(STORE_META, META_SCHEDULE_START_LOCKED_KEY),
+    getTemplateImage(),
+  ]);
+
+  return normalizeSliderLockSettings(
+    {
+      fontPercent: typeof fontPercent === 'number' ? fontPercent : undefined,
+      fontLocked: Boolean(fontLocked),
+      startPositionPercent: typeof startPosPercent === 'number' ? startPosPercent : undefined,
+      startPositionLocked: Boolean(startPosLocked),
+    },
+    template?.headerTopPercent
+  );
+}
+
+export async function saveFontSliderState(
+  percent: number,
+  locked: boolean
+): Promise<{fontPercent: number; fontLocked: boolean}> {
+  const clamped = clampScheduleFontPercent(percent);
+  await Promise.all([
+    idbPutOutOfLine(STORE_META, META_SCHEDULE_FONT_KEY, clamped),
+    idbPutOutOfLine(STORE_META, META_SCHEDULE_FONT_LOCKED_KEY, Boolean(locked)),
+  ]);
+  return {fontPercent: clamped, fontLocked: Boolean(locked)};
+}
+
+export async function saveStartPositionSliderState(
+  percent: number,
+  locked: boolean
+): Promise<{startPositionPercent: number; startPositionLocked: boolean; template: TemplateRecord | null}> {
+  const clamped = clampHeaderTopPercent(percent);
+  await Promise.all([
+    idbPutOutOfLine(STORE_META, META_SCHEDULE_START_POS_KEY, clamped),
+    idbPutOutOfLine(STORE_META, META_SCHEDULE_START_LOCKED_KEY, Boolean(locked)),
+  ]);
+
+  const existingTemplate = await getTemplateImage();
+  let updatedTemplate: TemplateRecord | null = existingTemplate;
+  if (existingTemplate) {
+    updatedTemplate = {
+      ...existingTemplate,
+      headerTopPercent: clamped,
+      updatedAt: Date.now(),
+    };
+    await idbPutOutOfLine(STORE_TEMPLATE, TEMPLATE_KEY, updatedTemplate);
+  }
+
+  return {
+    startPositionPercent: clamped,
+    startPositionLocked: Boolean(locked),
+    template: updatedTemplate,
+  };
+}
+
 export async function exportAllAppData(): Promise<AppBackupPayload> {
-  const [idbAccount, products, basalDoses, template, history, scheduleFontPercent] =
+  const [idbAccount, products, basalDoses, template, history, sliderSettings] =
     await Promise.all([
       idbGet<StoredAccount>(STORE_AUTH, 'account'),
       getAllProducts(),
       getAllBasalDoses(),
       getTemplateImage(),
       getAllHistory(),
-      getScheduleFontPercent(),
+      getScheduleSliderSettings(),
     ]);
   const authAccount = idbAccount ?? readLocalJson<StoredAccount>(LS_ACCOUNT_KEY);
   const now = Date.now();
@@ -569,7 +644,10 @@ export async function exportAllAppData(): Promise<AppBackupPayload> {
     basalDoses,
     template,
     history,
-    scheduleFontPercent,
+    scheduleFontPercent: sliderSettings.fontPercent,
+    scheduleFontLocked: sliderSettings.fontLocked,
+    scheduleStartPositionPercent: sliderSettings.startPositionPercent,
+    scheduleStartPositionLocked: sliderSettings.startPositionLocked,
   };
 }
 
@@ -621,6 +699,21 @@ export async function importAllAppData(
     if (typeof payload.scheduleFontPercent === 'number' && Number.isFinite(payload.scheduleFontPercent)) {
       metaStore.put(clampScheduleFontPercent(payload.scheduleFontPercent), META_SCHEDULE_FONT_KEY);
     }
+    if (typeof payload.scheduleFontLocked === 'boolean') {
+      metaStore.put(payload.scheduleFontLocked, META_SCHEDULE_FONT_LOCKED_KEY);
+    }
+    if (
+      typeof payload.scheduleStartPositionPercent === 'number' &&
+      Number.isFinite(payload.scheduleStartPositionPercent)
+    ) {
+      metaStore.put(
+        clampHeaderTopPercent(payload.scheduleStartPositionPercent),
+        META_SCHEDULE_START_POS_KEY
+      );
+    }
+    if (typeof payload.scheduleStartPositionLocked === 'boolean') {
+      metaStore.put(payload.scheduleStartPositionLocked, META_SCHEDULE_START_LOCKED_KEY);
+    }
 
     const authStore = tx.objectStore(STORE_AUTH);
     if (payload.authAccount) {
@@ -659,23 +752,41 @@ export function loadActiveScheduleDraft(): ScheduleDraft | null {
   if (typeof localStorage === 'undefined') return null;
   const raw = readLocalJson<ScheduleDraft>(LS_ACTIVE_SCHEDULE_DRAFT_KEY);
   if (!raw || typeof raw !== 'object') return null;
-  if (!Array.isArray(raw.dates) || raw.dates.length === 0) return null;
+  if (!Array.isArray(raw.dates)) return null;
+  const farmerName = typeof raw.farmerName === 'string' ? raw.farmerName : '';
+  const savedSections =
+    raw.savedSections && typeof raw.savedSections === 'object' ? raw.savedSections : {};
+  const hasSavedSections = Object.keys(savedSections).length > 0;
+  if (raw.dates.length === 0 && !farmerName.trim() && !hasSavedSections) {
+    return null;
+  }
+  const dates =
+    raw.dates.length > 0
+      ? raw.dates.map((d) => ({
+          id: typeof d.id === 'string' ? d.id : generateRecordId('date'),
+          dateText: typeof d.dateText === 'string' ? d.dateText : '',
+          sprayProducts: Array.isArray(d.sprayProducts) ? d.sprayProducts : [],
+          basalProducts: Array.isArray(d.basalProducts) ? d.basalProducts : [],
+          dripProducts: Array.isArray(d.dripProducts) ? d.dripProducts : [],
+        }))
+      : [
+          {
+            id: generateRecordId('date'),
+            dateText: '',
+            sprayProducts: [],
+            basalProducts: [],
+            dripProducts: [],
+          },
+        ];
   return {
-    farmerName: typeof raw.farmerName === 'string' ? raw.farmerName : '',
+    farmerName,
     category:
       raw.category === 'spray' || raw.category === 'basal' || raw.category === 'drip'
         ? raw.category
         : null,
-    dates: raw.dates.map((d) => ({
-      id: typeof d.id === 'string' ? d.id : generateRecordId('date'),
-      dateText: typeof d.dateText === 'string' ? d.dateText : '',
-      sprayProducts: Array.isArray(d.sprayProducts) ? d.sprayProducts : [],
-      basalProducts: Array.isArray(d.basalProducts) ? d.basalProducts : [],
-      dripProducts: Array.isArray(d.dripProducts) ? d.dripProducts : [],
-    })),
+    dates,
     basalDoses: Array.isArray(raw.basalDoses) ? raw.basalDoses : [],
-    savedSections:
-      raw.savedSections && typeof raw.savedSections === 'object' ? raw.savedSections : {},
+    savedSections,
   };
 }
 
