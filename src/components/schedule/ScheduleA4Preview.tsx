@@ -1,11 +1,13 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   Download,
   Share2,
   SlidersHorizontal,
+  Trash2,
   Type,
 } from 'lucide-react';
 import {
@@ -19,7 +21,13 @@ import {renderScheduleToA4Canvas} from '../../utils/a4CanvasRenderer';
 import {A4_HEIGHT, A4_WIDTH, type A4LayoutPlan} from '../../utils/a4LayoutEngine';
 import {normalizeHistoryFarmerName} from '../../utils/historyLogic';
 import {
+  commitCurrentCategoryToDraft,
+  getAllScheduleDatesAcrossDraft,
+  getDateBlockChannelItems,
+  getEffectiveCategorySections,
+  getFirstScheduleDateAcrossDraft,
   getScheduleCategoryLabel,
+  type ScheduleCategory,
   type ScheduleDraft,
 } from '../../utils/scheduleLogic';
 import {
@@ -46,9 +54,16 @@ import {
 interface ScheduleA4PreviewProps {
   draft: ScheduleDraft;
   onBackToEdit: () => void;
+  onCommitCurrentCategory?: () => ScheduleDraft;
+  onDeleteSection?: (category: ScheduleCategory) => void;
 }
 
-export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBackToEdit}) => {
+export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({
+  draft,
+  onBackToEdit,
+  onCommitCurrentCategory,
+  onDeleteSection,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [template, setTemplate] = useState<TemplateRecord | null>(null);
   const [loadingSettings, setLoadingSettings] = useState(true);
@@ -58,6 +73,13 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
   const [renderError, setRenderError] = useState('');
   const [actionStatus, setActionStatus] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+  const [pendingDeleteSection, setPendingDeleteSection] = useState<ScheduleCategory | null>(null);
+
+  const previewDraft = useMemo(() => commitCurrentCategoryToDraft(draft), [draft]);
+  const orderedSections = useMemo(
+    () => getEffectiveCategorySections(previewDraft),
+    [previewDraft]
+  );
 
   useEffect(() => {
     let active = true;
@@ -102,7 +124,7 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
         setRenderError('');
         const plan = await renderScheduleToA4Canvas(
           canvas,
-          draft,
+          previewDraft,
           template,
           topPercent,
           fontPercent
@@ -122,7 +144,7 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
     return () => {
       cancelled = true;
     };
-  }, [draft, template, topPercent, fontPercent, loadingSettings]);
+  }, [previewDraft, template, topPercent, fontPercent, loadingSettings]);
 
   const handleSliderChange = async (value: number) => {
     const clamped = clampHeaderTopPercent(value);
@@ -151,7 +173,9 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
 
   const canExport = Boolean(layoutPlan && layoutPlan.fitsWithinPage && !isExporting);
 
-  const exportPngFile = async (): Promise<{
+  const exportPngFile = async (
+    activeDraft: ScheduleDraft
+  ): Promise<{
     file: File;
     blob: Blob;
     canvas: HTMLCanvasElement;
@@ -163,12 +187,14 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
     }
     // Uses the exact live A4 canvas rendered at selected fontPercent (zero resizing/shrinking)
     const blob = await canvasToPngBlob(canvas);
-    const filename = buildScheduleImageFilename(draft.farmerName);
+    const firstScheduleDate = getFirstScheduleDateAcrossDraft(activeDraft);
+    const filename = buildScheduleImageFilename(activeDraft.farmerName, firstScheduleDate);
     const file = new File([blob], filename, {type: 'image/png'});
     return {file, blob, canvas};
   };
 
   const archiveToHistory = async (
+    activeDraft: ScheduleDraft,
     blob: Blob,
     canvas: HTMLCanvasElement,
     fileName: string,
@@ -178,8 +204,16 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
       blobToDataUrl(blob),
       Promise.resolve(generateThumbnailDataUrl(canvas)),
     ]);
+    const scheduleDates = getAllScheduleDatesAcrossDraft(activeDraft);
+    const sections = getEffectiveCategorySections(activeDraft);
+    const totalDateCount =
+      sections.length > 0
+        ? sections.reduce((sum, sec) => sum + sec.dates.length, 0)
+        : activeDraft.dates.length;
+    const primaryCategory = activeDraft.category ?? sections[0]?.category ?? null;
+
     await addHistoryEntry({
-      farmerName: normalizeHistoryFarmerName(draft.farmerName),
+      farmerName: normalizeHistoryFarmerName(activeDraft.farmerName),
       sharedAt: Date.now(),
       actionType,
       fileName,
@@ -187,7 +221,9 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
       thumbnailDataUrl,
       imageWidth: A4_WIDTH,
       imageHeight: A4_HEIGHT,
-      dateCount: draft.dates.length,
+      dateCount: totalDateCount,
+      category: primaryCategory,
+      scheduleDates,
     });
   };
 
@@ -197,17 +233,18 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
     setActionStatus('');
     setIsExporting(true);
     try {
-      const result = await exportPngFile();
+      const committedDraft = onCommitCurrentCategory ? onCommitCurrentCategory() : previewDraft;
+      const result = await exportPngFile(committedDraft);
       if (!result) return;
       const sizeLabel = formatByteSize(result.blob.size);
       const {outcome} = await shareScheduleImageFile(result.file);
       if (outcome === 'shared') {
-        await archiveToHistory(result.blob, result.canvas, result.file.name, 'shared');
+        await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'shared');
         setActionStatus(
           `Shared A4 schedule image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
         );
       } else if (outcome === 'downloaded-fallback') {
-        await archiveToHistory(result.blob, result.canvas, result.file.name, 'shared');
+        await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'shared');
         setActionStatus(
           `Direct share sheet is unavailable on this browser. Downloaded A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${sizeLabel}) and saved to History.`
         );
@@ -227,10 +264,11 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
     setActionStatus('');
     setIsExporting(true);
     try {
-      const result = await exportPngFile();
+      const committedDraft = onCommitCurrentCategory ? onCommitCurrentCategory() : previewDraft;
+      const result = await exportPngFile(committedDraft);
       if (!result) return;
       downloadImageBlob(result.blob, result.file.name);
-      await archiveToHistory(result.blob, result.canvas, result.file.name, 'downloaded');
+      await archiveToHistory(committedDraft, result.blob, result.canvas, result.file.name, 'downloaded');
       setActionStatus(
         `Downloaded high-resolution A4 image (${A4_WIDTH} × ${A4_HEIGHT} px · ${formatByteSize(result.blob.size)}) and saved to History.`
       );
@@ -240,6 +278,17 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
       );
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const confirmDeleteSection = () => {
+    if (!pendingDeleteSection) return;
+    const deletedCat = pendingDeleteSection;
+    const remainingCount = orderedSections.filter((s) => s.category !== deletedCat).length;
+    setPendingDeleteSection(null);
+    onDeleteSection?.(deletedCat);
+    if (remainingCount === 0) {
+      onBackToEdit();
     }
   };
 
@@ -289,6 +338,58 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
             <span>Download Image</span>
           </button>
         </div>
+
+        {/* Included Category Sections in Fixed Order with Per-Section Delete */}
+        {orderedSections.length > 0 && onDeleteSection && (
+          <div
+            data-testid="preview-sections-panel"
+            className="mt-4 rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/70 p-3.5"
+          >
+            <p className="text-xs font-bold uppercase tracking-wide text-[#5C0A1E]">
+              Included Sections on A4 Sheet (Spray → Basal Dose → Drip)
+            </p>
+            <ul className="mt-2 divide-y divide-[#E8D5A3]/70">
+              {orderedSections.map((sec) => {
+                const productCount = sec.dates.reduce(
+                  (sum, d) => sum + getDateBlockChannelItems(d, sec.category).length,
+                  0
+                );
+                return (
+                  <li
+                    key={sec.category}
+                    data-testid={`preview-section-row-${sec.category}`}
+                    className="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={`text-xs sm:text-sm font-semibold ${
+                          sec.category === 'spray' ? 'text-[#5C0A1E]' : 'text-[#0B3D2E]'
+                        }`}
+                      >
+                        {getScheduleCategoryLabel(sec.category)}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#0B3D2E]">
+                        <Check className="h-3 w-3 shrink-0" />
+                        {sec.dates.length} {sec.dates.length === 1 ? 'Date' : 'Dates'} ·{' '}
+                        {productCount} {productCount === 1 ? 'Product' : 'Products'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`preview-delete-section-${sec.category}`}
+                      onClick={() => setPendingDeleteSection(sec.category)}
+                      aria-label={`Delete ${getScheduleCategoryLabel(sec.category)} section from preview`}
+                      title={`Delete ${getScheduleCategoryLabel(sec.category)} section`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#5C0A1E]/25 bg-[#FFFFFF] text-[#5C0A1E] transition-colors hover:bg-[#5C0A1E] hover:text-[#FFF8EC]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         {isOverflowing && (
           <div
@@ -419,11 +520,15 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
             <span className="tabular-nums">
               {A4_WIDTH} × {A4_HEIGHT} px · Font: {layoutPlan.fontPercent}% · Row:{' '}
               {layoutPlan.rowFontSize}px · Layout:{' '}
-              {layoutPlan.selectedCategory
-                ? `${getScheduleCategoryLabel(layoutPlan.selectedCategory)} Only`
-                : layoutPlan.hasBasal
-                  ? 'Spray · Basal · Drip'
-                  : 'Spray · Drip (Full Width)'}
+              {layoutPlan.orderedSections.length > 0
+                ? layoutPlan.orderedSections
+                    .map((s) => getScheduleCategoryLabel(s.category))
+                    .join(' · ')
+                : layoutPlan.selectedCategory
+                  ? `${getScheduleCategoryLabel(layoutPlan.selectedCategory)} Only`
+                  : layoutPlan.hasBasal
+                    ? 'Spray · Basal · Drip'
+                    : 'Spray · Drip (Full Width)'}
             </span>
           </div>
         )}
@@ -439,6 +544,11 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
           data-farmer-font-size={layoutPlan ? String(layoutPlan.farmerFontSize) : 'pending'}
           data-scale={layoutPlan ? String(layoutPlan.scale) : 'pending'}
           data-selected-category={layoutPlan?.selectedCategory ?? 'none'}
+          data-ordered-sections={
+            layoutPlan && layoutPlan.orderedSections.length > 0
+              ? layoutPlan.orderedSections.map((s) => s.category).join(',')
+              : 'legacy'
+          }
           data-has-basal={layoutPlan ? String(layoutPlan.hasBasal) : 'pending'}
           data-used-bottom-y={layoutPlan ? String(layoutPlan.usedBottomY) : 'pending'}
           data-max-bottom-y={layoutPlan ? String(layoutPlan.maxBottomY) : 'pending'}
@@ -452,6 +562,50 @@ export const ScheduleA4Preview: React.FC<ScheduleA4PreviewProps> = ({draft, onBa
           />
         </div>
       </section>
+
+      {/* Preview Per-Section Delete Confirmation Dialog */}
+      {pendingDeleteSection && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="preview-delete-section-title"
+          data-testid="preview-confirm-delete-section-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <h3
+              id="preview-delete-section-title"
+              className="font-display text-lg font-bold text-[#5C0A1E]"
+            >
+              Delete {getScheduleCategoryLabel(pendingDeleteSection)} Section?
+            </h3>
+            <p className="mt-2 text-sm text-[#2B2118]/85">
+              This will remove only the{' '}
+              <span className="font-semibold text-[#5C0A1E]">
+                {getScheduleCategoryLabel(pendingDeleteSection)}
+              </span>{' '}
+              section from this A4 schedule. Other saved sections stay untouched.
+            </p>
+            <div className="mt-5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteSection(null)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:bg-[#E8D5A3]/40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="preview-confirm-delete-section-button"
+                onClick={confirmDeleteSection}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90"
+              >
+                Delete Section
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

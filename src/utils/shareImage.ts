@@ -1,10 +1,15 @@
-export function buildScheduleImageFilename(farmerName: string): string {
-  const slug = farmerName
+import {normalizeScheduleDateDisplay} from './scheduleLogic';
+
+export function buildScheduleImageFilename(farmerName: string, firstDate?: string): string {
+  const cleanFarmer = farmerName
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug ? `siddhivinayak-schedule-${slug}.png` : 'siddhivinayak-schedule.png';
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const normalizedDate = firstDate ? normalizeScheduleDateDisplay(firstDate) : '';
+  const cleanDate = normalizedDate.replace(/[^A-Za-z0-9]+/g, '');
+
+  const parts = [cleanFarmer, cleanDate].filter(Boolean);
+  return parts.length > 0 ? `${parts.join('_')}.png` : 'Schedule.png';
 }
 
 export function buildImageOnlySharePayload(file: File): ShareData {

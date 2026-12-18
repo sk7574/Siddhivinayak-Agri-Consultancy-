@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Calendar,
   CalendarPlus,
+  Check,
   Droplets,
   Eye,
   Layers,
@@ -13,26 +14,38 @@ import {
 } from 'lucide-react';
 import {RoyalProductPicker} from './RoyalProductPicker';
 import {ScheduleA4Preview} from './ScheduleA4Preview';
-import {getAllBasalDoses, getAllProducts} from '../../db/storage';
+import {
+  clearActiveScheduleDraft,
+  getAllBasalDoses,
+  getAllProducts,
+  loadActiveScheduleDraft,
+  saveActiveScheduleDraft,
+} from '../../db/storage';
 import {formatSmartDose, type ProductRecord} from '../../utils/productLogic';
 import {
   addNextDateBlock,
   addProductToDateBlock,
+  clearAndSwitchScheduleCategory,
+  commitCurrentCategoryToDraft,
   createInitialScheduleDraft,
+  deleteSavedCategoryFromDraft,
   filterStrictCategoryProducts,
   formatCalendarDateForInput,
   getDateBlockChannelItems,
+  getEffectiveCategorySections,
   getLineDisplayDose,
+  getSavedCategoriesInOrder,
   getScheduleCategoryLabel,
-  getScheduleSummary,
-  hasScheduleCategoryProgress,
+  hasUnsavedCategoryProgress,
+  isCategorySaved,
   isLineDoseModified,
   isLineDoseValid,
   normalizeScheduleDateDisplay,
   removeDateBlock,
   removeLineFromDraft,
   resetLineDoseToOriginal,
-  switchScheduleCategoryAndClear,
+  saveAndSwitchScheduleCategory,
+  switchScheduleCategoryDirect,
   updateDateBlockText,
   updateLineTemporaryDose,
   validateScheduleBeforePreview,
@@ -125,13 +138,21 @@ export const ScheduleBuilder: React.FC = () => {
   };
 
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
-  const [draft, setDraft] = useState<ScheduleDraft>(() => createInitialScheduleDraft('date_initial_1'));
+  const [draft, setDraft] = useState<ScheduleDraft>(
+    () => loadActiveScheduleDraft() ?? createInitialScheduleDraft('date_initial_1')
+  );
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [basalDoses, setBasalDoses] = useState<ProductRecord[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [pendingCategorySwitch, setPendingCategorySwitch] = useState<ScheduleCategory | null>(null);
+  const [pendingSectionDelete, setPendingSectionDelete] = useState<ScheduleCategory | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  useEffect(() => {
+    saveActiveScheduleDraft(draft);
+  }, [draft]);
 
   useEffect(() => {
     let active = true;
@@ -165,19 +186,44 @@ export const ScheduleBuilder: React.FC = () => {
     setValidationError(null);
     if (draft.category === nextCategory) return;
 
-    if (draft.category !== null && hasScheduleCategoryProgress(draft)) {
+    if (draft.category !== null && hasUnsavedCategoryProgress(draft)) {
       setPendingCategorySwitch(nextCategory);
       return;
     }
 
-    setDraft((prev) => ({...prev, category: nextCategory}));
+    setDraft((prev) => switchScheduleCategoryDirect(prev, nextCategory, nextId('date')));
   };
 
-  const confirmCategorySwitch = () => {
+  const confirmSaveAndSwitch = () => {
     if (!pendingCategorySwitch) return;
-    setDraft((prev) => switchScheduleCategoryAndClear(prev, pendingCategorySwitch, nextId('date')));
+    setDraft((prev) => saveAndSwitchScheduleCategory(prev, pendingCategorySwitch, nextId('date')));
     setPendingCategorySwitch(null);
     setValidationError(null);
+  };
+
+  const confirmClearAndSwitch = () => {
+    if (!pendingCategorySwitch) return;
+    setDraft((prev) => clearAndSwitchScheduleCategory(prev, pendingCategorySwitch, nextId('date')));
+    setPendingCategorySwitch(null);
+    setValidationError(null);
+  };
+
+  const handleCommitCurrentCategory = (): ScheduleDraft => {
+    const committed = commitCurrentCategoryToDraft(draft);
+    setDraft(committed);
+    saveActiveScheduleDraft(committed);
+    return committed;
+  };
+
+  const handleDeleteSection = (category: ScheduleCategory) => {
+    setDraft((prev) => deleteSavedCategoryFromDraft(prev, category, nextId('date')));
+    setValidationError(null);
+  };
+
+  const confirmDeleteSectionAction = () => {
+    if (!pendingSectionDelete) return;
+    handleDeleteSection(pendingSectionDelete);
+    setPendingSectionDelete(null);
   };
 
   const handleOpenPreview = () => {
@@ -210,26 +256,24 @@ export const ScheduleBuilder: React.FC = () => {
     setDraft((prev) => removeLineFromDraft(prev, scope, lineId));
   };
 
-  const handleResetSchedule = () => {
+  const confirmResetAllSchedule = () => {
+    clearActiveScheduleDraft();
     setDraft(createInitialScheduleDraft(nextId('date'), null));
     setValidationError(null);
+    setConfirmClearAll(false);
   };
 
-  const summary = getScheduleSummary(draft);
   const strictCategoryProducts = filterStrictCategoryProducts(
     products,
     basalDoses,
     draft.category
   );
-
-  const selectedCount =
-    draft.category === 'spray'
-      ? summary.sprayCount
-      : draft.category === 'basal'
-        ? summary.basalCount
-        : draft.category === 'drip'
-          ? summary.dripCount
-          : 0;
+  const savedCategories = getSavedCategoriesInOrder(draft);
+  const effectiveSections = getEffectiveCategorySections(draft);
+  const deletableSections = effectiveSections.filter((sec) => {
+    if (sec.isSaved) return true;
+    return sec.isCurrent && hasUnsavedCategoryProgress(draft);
+  });
 
   return (
     <>
@@ -269,10 +313,15 @@ export const ScheduleBuilder: React.FC = () => {
         </div>
 
         {mode === 'preview' ? (
-          <ScheduleA4Preview draft={draft} onBackToEdit={() => setMode('edit')} />
+          <ScheduleA4Preview
+            draft={draft}
+            onBackToEdit={() => setMode('edit')}
+            onCommitCurrentCategory={handleCommitCurrentCategory}
+            onDeleteSection={handleDeleteSection}
+          />
         ) : (
           <>
-            {/* Farmer Details & Mandatory Category Selection Card */}
+            {/* Farmer Details & Category Selection Card */}
             <section
               aria-labelledby="schedule-farmer-heading"
               className="rounded-2xl border border-[#E8D5A3] bg-[#FFFFFF] p-5 sm:p-6 shadow-sm"
@@ -289,7 +338,8 @@ export const ScheduleBuilder: React.FC = () => {
                     Create Farmer Schedule
                   </h2>
                   <p className="text-xs sm:text-sm text-[#2B2118]/75">
-                    Enter farmer name, choose one schedule category, then add dates and products.
+                    Enter farmer name, build Spray, Basal Dose, or Drip one by one, and combine
+                    saved sections on one A4 sheet.
                   </p>
                 </div>
               </div>
@@ -335,62 +385,154 @@ export const ScheduleBuilder: React.FC = () => {
                 />
               </div>
 
-              {/* Mandatory 3 Category Selection Buttons */}
+              {/* 3 Category Selection Buttons with Saved / Editing status */}
               <div className="mt-5">
                 <span className="block text-sm font-semibold text-[#5C0A1E]">
-                  Schedule Category (Required)
+                  Schedule Category
                 </span>
                 <div
                   role="group"
                   aria-label="Schedule category"
                   className="mt-2 grid grid-cols-3 gap-2"
                 >
-                  <button
-                    type="button"
-                    data-testid="schedule-category-spray"
-                    aria-pressed={draft.category === 'spray'}
-                    onClick={() => handleCategoryClick('spray')}
-                    className={`inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
-                      draft.category === 'spray'
-                        ? 'border-[#5C0A1E] bg-[#5C0A1E] text-[#FFF8EC] shadow-sm'
-                        : 'border-[#E8D5A3] bg-[#FFF8EC] text-[#2B2118] hover:border-[#C9A227] hover:bg-[#E8D5A3]/35'
-                    }`}
-                  >
-                    <Droplets className="h-4 w-4 shrink-0" />
-                    <span>Spray</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="schedule-category-basal"
-                    aria-pressed={draft.category === 'basal'}
-                    onClick={() => handleCategoryClick('basal')}
-                    className={`inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
-                      draft.category === 'basal'
-                        ? 'border-[#0B3D2E] bg-[#0B3D2E] text-[#FFF8EC] shadow-sm'
-                        : 'border-[#E8D5A3] bg-[#FFF8EC] text-[#2B2118] hover:border-[#C9A227] hover:bg-[#E8D5A3]/35'
-                    }`}
-                  >
-                    <Layers className="h-4 w-4 shrink-0" />
-                    <span>Basal Dose</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="schedule-category-drip"
-                    aria-pressed={draft.category === 'drip'}
-                    onClick={() => handleCategoryClick('drip')}
-                    className={`inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
-                      draft.category === 'drip'
-                        ? 'border-[#0B3D2E] bg-[#0B3D2E] text-[#FFF8EC] shadow-sm'
-                        : 'border-[#E8D5A3] bg-[#FFF8EC] text-[#2B2118] hover:border-[#C9A227] hover:bg-[#E8D5A3]/35'
-                    }`}
-                  >
-                    <Sprout className="h-4 w-4 shrink-0" />
-                    <span>Drip</span>
-                  </button>
+                  {(
+                    [
+                      {
+                        id: 'spray' as ScheduleCategory,
+                        label: 'Spray',
+                        activeBg: 'border-[#5C0A1E] bg-[#5C0A1E] text-[#FFF8EC] shadow-sm',
+                        Icon: Droplets,
+                      },
+                      {
+                        id: 'basal' as ScheduleCategory,
+                        label: 'Basal Dose',
+                        activeBg: 'border-[#0B3D2E] bg-[#0B3D2E] text-[#FFF8EC] shadow-sm',
+                        Icon: Layers,
+                      },
+                      {
+                        id: 'drip' as ScheduleCategory,
+                        label: 'Drip',
+                        activeBg: 'border-[#0B3D2E] bg-[#0B3D2E] text-[#FFF8EC] shadow-sm',
+                        Icon: Sprout,
+                      },
+                    ] as const
+                  ).map(({id, label, activeBg, Icon}) => {
+                    const isEditing = draft.category === id;
+                    const isSaved = isCategorySaved(draft, id);
+                    const statusText = isEditing ? 'Editing' : isSaved ? 'Saved' : '';
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-testid={`schedule-category-${id}`}
+                        data-status={isEditing ? 'editing' : isSaved ? 'saved' : 'empty'}
+                        aria-pressed={isEditing}
+                        onClick={() => handleCategoryClick(id)}
+                        className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                          isEditing
+                            ? activeBg
+                            : isSaved
+                              ? 'border-[#0B3D2E]/50 bg-[#0B3D2E]/8 text-[#0B3D2E] hover:border-[#0B3D2E]'
+                              : 'border-[#E8D5A3] bg-[#FFF8EC] text-[#2B2118] hover:border-[#C9A227] hover:bg-[#E8D5A3]/35'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span>{label}</span>
+                        </span>
+                        {statusText && (
+                          <span
+                            data-testid={`category-status-${id}`}
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                              isEditing
+                                ? 'text-[#E8D5A3]'
+                                : 'text-[#0B3D2E]'
+                            }`}
+                          >
+                            {!isEditing && isSaved && <Check className="h-3 w-3 shrink-0" />}
+                            <span>{statusText}</span>
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+
+              {/* Saved / Active Sections Overview with Per-Section Delete */}
+              {deletableSections.length > 0 && (
+                <div
+                  data-testid="saved-sections-panel"
+                  className="mt-4 rounded-xl border border-[#E8D5A3] bg-[#FFF8EC]/70 p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#5C0A1E]">
+                      Farmer Schedule Sections (A4 Order: Spray → Basal Dose → Drip)
+                    </p>
+                  </div>
+                  <ul className="mt-2.5 divide-y divide-[#E8D5A3]/70">
+                    {deletableSections.map((sec) => {
+                      const productCount = sec.dates.reduce(
+                        (sum, d) => sum + getDateBlockChannelItems(d, sec.category).length,
+                        0
+                      );
+                      const dateCount = sec.dates.filter(
+                        (d) =>
+                          d.dateText.trim().length > 0 ||
+                          getDateBlockChannelItems(d, sec.category).length > 0
+                      ).length;
+                      return (
+                        <li
+                          key={sec.category}
+                          data-testid={`form-section-row-${sec.category}`}
+                          className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleCategoryClick(sec.category)}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-[#E8D5A3]/30"
+                          >
+                            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#2B2118]">
+                              <span
+                                className={
+                                  sec.category === 'spray' ? 'text-[#5C0A1E]' : 'text-[#0B3D2E]'
+                                }
+                              >
+                                {getScheduleCategoryLabel(sec.category)}
+                              </span>
+                              {sec.isCurrent ? (
+                                <span className="text-[11px] font-semibold text-[#5C0A1E]">
+                                  (Editing)
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0B3D2E]">
+                                  <Check className="h-3 w-3 shrink-0" />
+                                  Saved
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-xs text-[#2B2118]/70 tabular-nums">
+                              {dateCount} {dateCount === 1 ? 'Date' : 'Dates'} · {productCount}{' '}
+                              {productCount === 1 ? 'Product' : 'Products'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid={`delete-section-${sec.category}`}
+                            onClick={() => setPendingSectionDelete(sec.category)}
+                            aria-label={`Delete ${getScheduleCategoryLabel(sec.category)} section`}
+                            title={`Delete ${getScheduleCategoryLabel(sec.category)} section`}
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#5C0A1E]/25 bg-[#FFFFFF] text-[#5C0A1E] transition-colors hover:bg-[#5C0A1E] hover:text-[#FFF8EC]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </section>
 
             {draft.category === null ? (
@@ -399,10 +541,13 @@ export const ScheduleBuilder: React.FC = () => {
                 className="rounded-2xl border border-[#C9A227]/70 bg-[#FFF8EC] p-5 text-center shadow-sm"
               >
                 <p className="text-sm font-semibold text-[#5C0A1E]">
-                  Select Spray, Basal Dose, or Drip above to add date-wise products.
+                  {savedCategories.length > 0
+                    ? 'Select Spray, Basal Dose, or Drip above to edit or add another section.'
+                    : 'Select Spray, Basal Dose, or Drip above to add date-wise products.'}
                 </p>
                 <p className="mt-1 text-xs text-[#2B2118]/75">
-                  Each schedule belongs strictly to one selected category.
+                  All saved categories appear together on one A4 sheet in Spray → Basal Dose → Drip
+                  order.
                 </p>
               </section>
             ) : (
@@ -625,27 +770,35 @@ export const ScheduleBuilder: React.FC = () => {
                   <p className="text-sm font-bold text-[#5C0A1E]">
                     Schedule Summary:{' '}
                     <span className="font-normal text-[#2B2118]">
-                      {draft.farmerName.trim() || 'Farmer name not entered'} ·{' '}
-                      {getScheduleCategoryLabel(draft.category)}
-                      {draft.category
-                        ? ` · ${summary.totalDates} ${summary.totalDates === 1 ? 'Date' : 'Dates'} · ${selectedCount} Selected`
-                        : ''}
+                      {draft.farmerName.trim() || 'Farmer name not entered'}
+                      {effectiveSections.length > 0
+                        ? ` · ${effectiveSections
+                            .map((sec) => {
+                              const items = sec.dates.reduce(
+                                (sum, d) => sum + getDateBlockChannelItems(d, sec.category).length,
+                                0
+                              );
+                              return `${getScheduleCategoryLabel(sec.category)} (${sec.dates.length}d · ${items}p)`;
+                            })
+                            .join(', ')}`
+                        : ' · No category selected'}
                     </span>
                   </p>
                   <p className="text-xs text-[#2B2118]/70">
-                    No drafts are saved. Leaving this screen discards this selection. Preview on
-                    your A4 template below.
+                    Saved sections and farmer name stay preserved across tabs until you press New
+                    Schedule / Clear All.
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={handleResetSchedule}
+                    data-testid="new-schedule-clear-all-button"
+                    onClick={() => setConfirmClearAll(true)}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#5C0A1E]/30 bg-[#FFF8EC] px-4 py-2 text-xs font-semibold text-[#5C0A1E] hover:bg-[#5C0A1E] hover:text-[#FFF8EC] transition-colors shrink-0"
                   >
                     <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                    <span>Clear Form</span>
+                    <span>New Schedule / Clear All</span>
                   </button>
 
                   <button
@@ -664,7 +817,7 @@ export const ScheduleBuilder: React.FC = () => {
         )}
       </div>
 
-      {/* Category Switch Confirmation Dialog */}
+      {/* Category Switch 3-Option Dialog: Cancel / Clear & Switch / Save & Switch */}
       {pendingCategorySwitch && (
         <div
           role="dialog"
@@ -673,39 +826,131 @@ export const ScheduleBuilder: React.FC = () => {
           data-testid="confirm-category-switch-dialog"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
         >
-          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
             <h3
               id="confirm-category-switch-title"
               className="font-display text-lg font-bold text-[#5C0A1E]"
             >
-              Change Schedule Category?
+              Switch Schedule Category?
             </h3>
             <p className="mt-2 text-sm text-[#2B2118]/85">
-              Changing category from{' '}
+              You have edits in{' '}
               <span className="font-semibold text-[#5C0A1E]">
                 {getScheduleCategoryLabel(draft.category)}
-              </span>{' '}
-              to{' '}
+              </span>
+              . Save it to include on this farmer&apos;s A4 sheet before switching to{' '}
               <span className="font-semibold text-[#0B3D2E]">
                 {getScheduleCategoryLabel(pendingCategorySwitch)}
+              </span>
+              , or clear only this unsaved form.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingCategorySwitch(null)}
+                className="min-h-[44px] rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:bg-[#E8D5A3]/40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmClearAndSwitch}
+                className="min-h-[44px] rounded-xl border border-[#5C0A1E]/40 bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#5C0A1E] hover:bg-[#5C0A1E]/10"
+              >
+                Clear &amp; Switch
+              </button>
+              <button
+                type="button"
+                data-testid="save-and-switch-button"
+                onClick={confirmSaveAndSwitch}
+                className="min-h-[44px] rounded-xl bg-[#5C0A1E] px-5 py-2 text-sm font-bold text-[#FFF8EC] shadow-sm hover:bg-[#5C0A1E]/90"
+              >
+                Save &amp; Switch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Section Delete Confirmation Dialog */}
+      {pendingSectionDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-section-title"
+          data-testid="confirm-delete-section-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <h3
+              id="confirm-delete-section-title"
+              className="font-display text-lg font-bold text-[#5C0A1E]"
+            >
+              Delete {getScheduleCategoryLabel(pendingSectionDelete)} Section?
+            </h3>
+            <p className="mt-2 text-sm text-[#2B2118]/85">
+              This will remove only the{' '}
+              <span className="font-semibold text-[#5C0A1E]">
+                {getScheduleCategoryLabel(pendingSectionDelete)}
               </span>{' '}
-              will clear previous dates and selected products so categories never mix in one
-              schedule.
+              section. Farmer name and any other saved categories will stay intact.
             </p>
             <div className="mt-5 flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setPendingCategorySwitch(null)}
+                onClick={() => setPendingSectionDelete(null)}
                 className="min-h-[44px] flex-1 rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:bg-[#E8D5A3]/40"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={confirmCategorySwitch}
+                data-testid="confirm-delete-section-button"
+                onClick={confirmDeleteSectionAction}
                 className="min-h-[44px] flex-1 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90"
               >
-                Clear &amp; Switch
+                Delete Section
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* New Schedule / Clear All Confirmation Dialog */}
+      {confirmClearAll && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-clear-all-title"
+          data-testid="confirm-clear-all-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2118]/55 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border-2 border-[#5C0A1E] bg-[#FFF8EC] p-6 shadow-2xl">
+            <h3
+              id="confirm-clear-all-title"
+              className="font-display text-lg font-bold text-[#5C0A1E]"
+            >
+              Start New Schedule?
+            </h3>
+            <p className="mt-2 text-sm text-[#2B2118]/85">
+              This will clear the farmer name and all saved categories (Spray, Basal Dose, and
+              Drip) from this draft.
+            </p>
+            <div className="mt-5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-[#E8D5A3] bg-[#FFFFFF] px-4 py-2 text-sm font-semibold text-[#2B2118] hover:bg-[#E8D5A3]/40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-clear-all-button"
+                onClick={confirmResetAllSchedule}
+                className="min-h-[44px] flex-1 rounded-xl bg-[#5C0A1E] px-4 py-2 text-sm font-semibold text-[#FFF8EC] hover:bg-[#5C0A1E]/90"
+              >
+                Clear All
               </button>
             </div>
           </div>

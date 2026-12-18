@@ -7,12 +7,21 @@ import {
   formatByteSize,
 } from './shareImage.ts';
 
-test('buildScheduleImageFilename sanitizes farmer name cleanly', () => {
+test('buildScheduleImageFilename formats FarmerName + first Date and strips spaces/special characters', () => {
   assert.equal(
-    buildScheduleImageFilename('Suresh Deshmukh (Plot 4)'),
-    'siddhivinayak-schedule-suresh-deshmukh-plot-4.png'
+    buildScheduleImageFilename('Ramesh Patil', '18 Dec 2026'),
+    'Ramesh_Patil_18Dec2026.png'
   );
-  assert.equal(buildScheduleImageFilename('   '), 'siddhivinayak-schedule.png');
+  assert.equal(
+    buildScheduleImageFilename('Suresh Deshmukh (Plot 4)!', '2026-12-18'),
+    'Suresh_Deshmukh_Plot_4_18Dec2026.png'
+  );
+  assert.equal(
+    buildScheduleImageFilename('  Ramesh @ Patil  ', '18/12/2026'),
+    'Ramesh_Patil_18Dec2026.png'
+  );
+  assert.equal(buildScheduleImageFilename('Ramesh Patil', ''), 'Ramesh_Patil.png');
+  assert.equal(buildScheduleImageFilename('   ', '   '), 'Schedule.png');
 });
 
 test('buildImageOnlySharePayload strictly includes only files and never text, title, or url', () => {

@@ -14,6 +14,7 @@ import {
 } from '../utils/backupLogic';
 import type {HistoryRecord} from '../utils/historyLogic';
 import type {FormulationType, ProductCategory, ProductRecord} from '../utils/productLogic';
+import type {ScheduleDraft} from '../utils/scheduleLogic';
 import {
   clampHeaderTopPercent,
   clampScheduleFontPercent,
@@ -35,6 +36,15 @@ const META_SCHEDULE_FONT_KEY = 'scheduleFontPercent';
 
 const LS_ACCOUNT_KEY = 'sac_auth_account_v1';
 const LS_SESSION_KEY = 'sac_auth_session_v1';
+const LS_ACTIVE_SCHEDULE_DRAFT_KEY = 'sac_active_schedule_draft_v1';
+
+export const DATA_UPDATED_EVENT = 'sac:data-updated';
+
+function emitDataUpdated(): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(DATA_UPDATED_EVENT));
+  }
+}
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -340,6 +350,7 @@ export async function addProduct(input: {
     updatedAt: now,
   };
   await idbPutRecord(STORE_PRODUCTS, record);
+  emitDataUpdated();
   return record;
 }
 
@@ -363,11 +374,13 @@ export async function updateProduct(
     updatedAt: Date.now(),
   };
   await idbPutRecord(STORE_PRODUCTS, updated);
+  emitDataUpdated();
   return updated;
 }
 
 export async function deleteProduct(id: string): Promise<void> {
   await idbDeleteRecord(STORE_PRODUCTS, id);
+  emitDataUpdated();
 }
 
 export async function getAllBasalDoses(): Promise<ProductRecord[]> {
@@ -392,6 +405,7 @@ export async function addBasalDose(input: {
     updatedAt: now,
   };
   await idbPutRecord(STORE_BASAL_DOSES, record);
+  emitDataUpdated();
   return record;
 }
 
@@ -413,11 +427,13 @@ export async function updateBasalDose(
     updatedAt: Date.now(),
   };
   await idbPutRecord(STORE_BASAL_DOSES, updated);
+  emitDataUpdated();
   return updated;
 }
 
 export async function deleteBasalDose(id: string): Promise<void> {
   await idbDeleteRecord(STORE_BASAL_DOSES, id);
+  emitDataUpdated();
 }
 
 export async function getTemplateImage(): Promise<TemplateRecord | null> {
@@ -464,11 +480,13 @@ export async function addHistoryEntry(
     ...input,
   };
   await idbPutRecord(STORE_HISTORY, record);
+  emitDataUpdated();
   return record;
 }
 
 export async function deleteHistoryEntry(id: string): Promise<void> {
   await idbDeleteRecord(STORE_HISTORY, id);
+  emitDataUpdated();
 }
 
 export async function deleteHistoryEntries(ids: readonly string[]): Promise<void> {
@@ -483,6 +501,7 @@ export async function deleteHistoryEntries(ids: readonly string[]): Promise<void
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to delete selected history items'));
   });
+  emitDataUpdated();
 }
 
 export async function getLastBackupAt(): Promise<number | null> {
@@ -629,7 +648,44 @@ export async function importAllAppData(
     }
   }
 
+  emitDataUpdated();
+
   return {
     restoredUsername: payload.authAccount?.username ?? null,
   };
 }
+
+export function loadActiveScheduleDraft(): ScheduleDraft | null {
+  if (typeof localStorage === 'undefined') return null;
+  const raw = readLocalJson<ScheduleDraft>(LS_ACTIVE_SCHEDULE_DRAFT_KEY);
+  if (!raw || typeof raw !== 'object') return null;
+  if (!Array.isArray(raw.dates) || raw.dates.length === 0) return null;
+  return {
+    farmerName: typeof raw.farmerName === 'string' ? raw.farmerName : '',
+    category:
+      raw.category === 'spray' || raw.category === 'basal' || raw.category === 'drip'
+        ? raw.category
+        : null,
+    dates: raw.dates.map((d) => ({
+      id: typeof d.id === 'string' ? d.id : generateRecordId('date'),
+      dateText: typeof d.dateText === 'string' ? d.dateText : '',
+      sprayProducts: Array.isArray(d.sprayProducts) ? d.sprayProducts : [],
+      basalProducts: Array.isArray(d.basalProducts) ? d.basalProducts : [],
+      dripProducts: Array.isArray(d.dripProducts) ? d.dripProducts : [],
+    })),
+    basalDoses: Array.isArray(raw.basalDoses) ? raw.basalDoses : [],
+    savedSections:
+      raw.savedSections && typeof raw.savedSections === 'object' ? raw.savedSections : {},
+  };
+}
+
+export function saveActiveScheduleDraft(draft: ScheduleDraft): void {
+  if (typeof localStorage === 'undefined') return;
+  writeLocalJson(LS_ACTIVE_SCHEDULE_DRAFT_KEY, draft);
+}
+
+export function clearActiveScheduleDraft(): void {
+  if (typeof localStorage === 'undefined') return;
+  removeLocal(LS_ACTIVE_SCHEDULE_DRAFT_KEY);
+}
+

@@ -7,6 +7,7 @@ import {
   addProductToDateBlock,
   createInitialScheduleDraft,
   normalizeScheduleDateDisplay,
+  saveAndSwitchScheduleCategory,
   updateDateBlockText,
 } from './scheduleLogic.ts';
 import {
@@ -174,3 +175,31 @@ test('wrapTextLines keeps every wrapped line within maxWidth', () => {
     assert.ok(approxMeasure(line, 20, 600) <= 180 + 1e-6);
   }
 });
+
+test('multi-category draft renders all saved sections stacked in fixed Spray -> Basal Dose -> Drip order without overlap', () => {
+  let draft = createInitialScheduleDraft('dr1', 'drip');
+  draft.farmerName = 'Ramesh Patil';
+  draft = updateDateBlockText(draft, 'dr1', '28 Dec 2026');
+  draft = addProductToDateBlock(draft, 'dr1', 'drip', P3, 'ldr1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'spray', 's1');
+  draft = updateDateBlockText(draft, 's1', '18 Dec 2026');
+  draft = addProductToDateBlock(draft, 's1', 'spray', P1, 'ls1');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
+  draft = updateDateBlockText(draft, 'b1', '20 Dec 2026');
+  draft = addProductToDateBlock(draft, 'b1', 'basal', B1, 'lb1');
+
+  const plan = computeA4LayoutPlan(draft, 22, approxMeasure, 130);
+  assert.deepEqual(
+    plan.orderedSections.map((s) => s.category),
+    ['spray', 'basal', 'drip']
+  );
+  assert.equal(plan.orderedSections[0].headerText, 'SPRAY (200 LITRE WATER)');
+  assert.equal(plan.orderedSections[1].headerText, 'BASAL DOSE');
+  assert.equal(plan.orderedSections[2].headerText, 'DRIP (PER ACRE)');
+  assert.ok(plan.orderedSections[0].headerY < plan.orderedSections[1].headerY);
+  assert.ok(plan.orderedSections[1].headerY < plan.orderedSections[2].headerY);
+  assert.equal(plan.fitsWithinPage, true);
+});
+

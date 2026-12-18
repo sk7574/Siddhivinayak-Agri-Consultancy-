@@ -1,8 +1,10 @@
 import {
   getDateBlockChannelItems,
+  getEffectiveCategorySections,
   getLineDisplayDose,
   type ScheduleCategory,
   type ScheduleChannel,
+  type ScheduleDateBlock,
   type ScheduleDraft,
   type ScheduleLineItem,
 } from './scheduleLogic';
@@ -54,6 +56,17 @@ export interface RenderedBasalPlan {
   rows: RenderedProductRow[];
 }
 
+export interface RenderedCategorySectionPlan {
+  category: ScheduleCategory;
+  x: number;
+  width: number;
+  headerText: string;
+  headerLines: string[];
+  headerY: number;
+  headerLineY: number;
+  sections: RenderedDateSection[];
+}
+
 export interface A4LayoutPlan {
   width: number;
   height: number;
@@ -81,6 +94,7 @@ export interface A4LayoutPlan {
   rowFontSize: number;
   rowLineHeight: number;
   singleColumn: RenderedColumnPlan | null;
+  orderedSections: RenderedCategorySectionPlan[];
   sprayColumn: RenderedColumnPlan;
   basalColumn: RenderedBasalPlan | null;
   dripColumn: RenderedColumnPlan;
@@ -234,7 +248,8 @@ function buildPlanAtFontPercent(
   const farmerDividerY = farmerLastBaselineY + Math.round(22 * scale);
   const columnsTopY = farmerDividerY + Math.round(24 * scale);
 
-  const buildChannelSections = (
+  const buildChannelSectionsFromBlocks = (
+    blocks: readonly ScheduleDateBlock[],
     channel: ScheduleChannel,
     colWidth: number,
     itemsStartY: number
@@ -243,7 +258,7 @@ function buildPlanAtFontPercent(
     let fitsHorizontally = true;
     const sections: RenderedDateSection[] = [];
 
-    draft.dates.forEach((dateBlock, idx) => {
+    blocks.forEach((dateBlock, idx) => {
       const items = getDateBlockChannelItems(dateBlock, channel);
       if (items.length === 0) return;
 
@@ -279,9 +294,18 @@ function buildPlanAtFontPercent(
     return {sections, endY: finalY, fitsHorizontally};
   };
 
-  // Single-category full-width mode (Spray OR Basal Dose OR Drip only)
-  if (draft.category === 'spray' || draft.category === 'basal' || draft.category === 'drip') {
-    const selectedCategory = draft.category;
+  const buildChannelSections = (
+    channel: ScheduleChannel,
+    colWidth: number,
+    itemsStartY: number
+  ) => buildChannelSectionsFromBlocks(draft.dates, channel, colWidth, itemsStartY);
+
+  const effectiveSections = getEffectiveCategorySections(draft);
+
+  // Multi-section or single-section modern category layout (fixed order: Spray -> Basal Dose -> Drip)
+  if (effectiveSections.length === 1) {
+    const only = effectiveSections[0];
+    const selectedCategory = only.category;
     const headerText = getSingleCategoryHeading(selectedCategory);
     const headerLines = wrapTextLines(
       headerText,
@@ -295,7 +319,12 @@ function buildPlanAtFontPercent(
     const columnHeaderLineY = lastHeaderBaselineY + Math.round(18 * scale);
     const itemsStartY = columnHeaderLineY + Math.round(28 * scale);
 
-    const channelResult = buildChannelSections(selectedCategory, contentWidth, itemsStartY);
+    const channelResult = buildChannelSectionsFromBlocks(
+      only.dates,
+      selectedCategory,
+      contentWidth,
+      itemsStartY
+    );
     const singleColumn: RenderedColumnPlan = {
       x: A4_MARGIN_X,
       width: contentWidth,
@@ -344,9 +373,135 @@ function buildPlanAtFontPercent(
       rowFontSize,
       rowLineHeight,
       singleColumn,
+      orderedSections: [
+        {
+          category: selectedCategory,
+          x: A4_MARGIN_X,
+          width: contentWidth,
+          headerText,
+          headerLines,
+          headerY: columnHeaderY,
+          headerLineY: columnHeaderLineY,
+          sections: channelResult.sections,
+        },
+      ],
       sprayColumn: selectedCategory === 'spray' ? singleColumn : emptyOther,
       basalColumn: null,
       dripColumn: selectedCategory === 'drip' ? singleColumn : emptyOther,
+      dividersX: [],
+    };
+  }
+
+  if (effectiveSections.length >= 2) {
+    let cursorY = columnsTopY;
+    let allHorizontalFit = true;
+    const sectionGap = Math.max(24, Math.round(42 * scale));
+    const orderedSections: RenderedCategorySectionPlan[] = [];
+
+    for (let sIdx = 0; sIdx < effectiveSections.length; sIdx += 1) {
+      const sec = effectiveSections[sIdx];
+      const headerText = getSingleCategoryHeading(sec.category);
+      const headerLines = wrapTextLines(
+        headerText,
+        contentWidth,
+        columnHeaderFontSize,
+        700,
+        measureText
+      );
+      const headerY = cursorY + columnHeaderFontSize;
+      const lastHeaderBaselineY = headerY + (headerLines.length - 1) * columnHeaderLineHeight;
+      const headerLineY = lastHeaderBaselineY + Math.round(16 * scale);
+      const itemsStartY = headerLineY + Math.round(24 * scale);
+
+      const channelResult = buildChannelSectionsFromBlocks(
+        sec.dates,
+        sec.category,
+        contentWidth,
+        itemsStartY
+      );
+      if (!channelResult.fitsHorizontally) {
+        allHorizontalFit = false;
+      }
+
+      orderedSections.push({
+        category: sec.category,
+        x: A4_MARGIN_X,
+        width: contentWidth,
+        headerText,
+        headerLines,
+        headerY,
+        headerLineY,
+        sections: channelResult.sections,
+      });
+
+      const sectionBottomY = Math.max(channelResult.endY, headerLineY + 20);
+      cursorY = sectionBottomY + (sIdx < effectiveSections.length - 1 ? sectionGap : 0);
+    }
+
+    const emptyCol: RenderedColumnPlan = {
+      x: A4_MARGIN_X,
+      width: 0,
+      headerText: '',
+      headerLines: [],
+      headerY: columnsTopY + columnHeaderFontSize,
+      sections: [],
+    };
+
+    const sprayPlan = orderedSections.find((s) => s.category === 'spray');
+    const dripPlan = orderedSections.find((s) => s.category === 'drip');
+
+    const usedBottomY = cursorY;
+    const fitsWithinPage = usedBottomY <= maxBottomY && allHorizontalFit;
+
+    return {
+      width: A4_WIDTH,
+      height: A4_HEIGHT,
+      fontPercent: clampedFontPercent,
+      scale,
+      fitsWithinPage,
+      headerTopPercent: clampedTopPercent,
+      startY,
+      maxBottomY,
+      usedBottomY,
+      selectedCategory: orderedSections[0]?.category ?? null,
+      hasBasal: orderedSections.some((s) => s.category === 'basal'),
+      farmerText,
+      farmerLines,
+      farmerY,
+      farmerFontSize,
+      farmerLineHeight,
+      farmerDividerY,
+      columnsTopY,
+      columnHeaderLineY: orderedSections[0]?.headerLineY ?? columnsTopY,
+      columnHeaderFontSize,
+      columnHeaderLineHeight,
+      dateFontSize,
+      dateLineHeight,
+      rowFontSize,
+      rowLineHeight,
+      singleColumn: null,
+      orderedSections,
+      sprayColumn: sprayPlan
+        ? {
+            x: sprayPlan.x,
+            width: sprayPlan.width,
+            headerText: sprayPlan.headerText,
+            headerLines: sprayPlan.headerLines,
+            headerY: sprayPlan.headerY,
+            sections: sprayPlan.sections,
+          }
+        : emptyCol,
+      basalColumn: null,
+      dripColumn: dripPlan
+        ? {
+            x: dripPlan.x,
+            width: dripPlan.width,
+            headerText: dripPlan.headerText,
+            headerLines: dripPlan.headerLines,
+            headerY: dripPlan.headerY,
+            sections: dripPlan.sections,
+          }
+        : emptyCol,
       dividersX: [],
     };
   }
@@ -474,6 +629,7 @@ function buildPlanAtFontPercent(
     rowFontSize,
     rowLineHeight,
     singleColumn: null,
+    orderedSections: [],
     sprayColumn: {
       x: sprayX,
       width: sprayW,

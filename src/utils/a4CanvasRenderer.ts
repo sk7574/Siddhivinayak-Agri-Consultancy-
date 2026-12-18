@@ -149,49 +149,50 @@ export async function renderScheduleToA4Canvas(
   ctx.lineTo(A4_WIDTH - A4_MARGIN_X, plan.farmerDividerY);
   ctx.stroke();
 
-  // Single-category layout (only selected category heading + full-width date rows)
-  if (plan.singleColumn) {
-    const col = plan.singleColumn;
-    const accentColor = plan.selectedCategory === 'spray' ? '#5C0A1E' : '#0B3D2E';
+  // Ordered category sections layout (1, 2, or 3 categories: Spray -> Basal Dose -> Drip)
+  if (plan.orderedSections.length > 0) {
+    for (const sec of plan.orderedSections) {
+      const accentColor = sec.category === 'spray' ? '#5C0A1E' : '#0B3D2E';
 
-    ctx.font = `700 ${plan.columnHeaderFontSize}px ${FONT_STACK}`;
-    ctx.fillStyle = accentColor;
-    ctx.textAlign = 'left';
-    col.headerLines.forEach((line, idx) => {
-      ctx.fillText(line, col.x, col.headerY + idx * plan.columnHeaderLineHeight);
-    });
-
-    ctx.strokeStyle = 'rgba(92, 10, 30, 0.35)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(A4_MARGIN_X, plan.columnHeaderLineY);
-    ctx.lineTo(A4_WIDTH - A4_MARGIN_X, plan.columnHeaderLineY);
-    ctx.stroke();
-
-    for (const section of col.sections) {
-      ctx.font = `700 ${plan.dateFontSize}px ${FONT_STACK}`;
+      ctx.font = `700 ${plan.columnHeaderFontSize}px ${FONT_STACK}`;
       ctx.fillStyle = accentColor;
       ctx.textAlign = 'left';
-      section.dateLines.forEach((line, idx) => {
-        ctx.fillText(
-          line,
-          col.x,
-          section.y + plan.dateFontSize + idx * plan.dateLineHeight
-        );
+      sec.headerLines.forEach((line, idx) => {
+        ctx.fillText(line, sec.x, sec.headerY + idx * plan.columnHeaderLineHeight);
       });
 
-      section.rows.forEach((row, idx) => {
-        drawProductRow(
-          ctx,
-          row,
-          col.x,
-          col.width,
-          plan.rowFontSize,
-          plan.rowLineHeight,
-          accentColor,
-          idx === section.rows.length - 1
-        );
-      });
+      ctx.strokeStyle = 'rgba(92, 10, 30, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(A4_MARGIN_X, sec.headerLineY);
+      ctx.lineTo(A4_WIDTH - A4_MARGIN_X, sec.headerLineY);
+      ctx.stroke();
+
+      for (const dateSection of sec.sections) {
+        ctx.font = `700 ${plan.dateFontSize}px ${FONT_STACK}`;
+        ctx.fillStyle = accentColor;
+        ctx.textAlign = 'left';
+        dateSection.dateLines.forEach((line, idx) => {
+          ctx.fillText(
+            line,
+            sec.x,
+            dateSection.y + plan.dateFontSize + idx * plan.dateLineHeight
+          );
+        });
+
+        dateSection.rows.forEach((row, idx) => {
+          drawProductRow(
+            ctx,
+            row,
+            sec.x,
+            sec.width,
+            plan.rowFontSize,
+            plan.rowLineHeight,
+            accentColor,
+            idx === dateSection.rows.length - 1
+          );
+        });
+      }
     }
 
     ctx.restore();

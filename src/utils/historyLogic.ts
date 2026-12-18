@@ -1,3 +1,5 @@
+import type {ScheduleCategory} from './scheduleLogic';
+
 export type HistoryActionType = 'shared' | 'downloaded';
 
 export interface HistoryRecord {
@@ -11,6 +13,8 @@ export interface HistoryRecord {
   imageWidth: number;
   imageHeight: number;
   dateCount: number;
+  category?: ScheduleCategory | null;
+  scheduleDates?: string[];
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

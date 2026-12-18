@@ -29,11 +29,16 @@ export interface ScheduleDateBlock {
   dripProducts: ScheduleLineItem[];
 }
 
+export type SavedScheduleSections = Partial<Record<ScheduleCategory, ScheduleDateBlock[]>>;
+
+export const CATEGORY_FIXED_ORDER: readonly ScheduleCategory[] = ['spray', 'basal', 'drip'];
+
 export interface ScheduleDraft {
   farmerName: string;
   category: ScheduleCategory | null;
   dates: ScheduleDateBlock[];
   basalDoses: ScheduleLineItem[];
+  savedSections?: SavedScheduleSections;
 }
 
 export type LineScope =
@@ -97,6 +102,7 @@ export function createInitialScheduleDraft(
     category,
     dates: [createEmptyDateBlock(firstDateId)],
     basalDoses: [],
+    savedSections: {},
   };
 }
 
@@ -349,12 +355,74 @@ export function searchAndSortScheduleProducts(
   return filterAndSortCatalog(strictList, searchQuery, sortBy);
 }
 
+function cloneDateBlocks(dates: readonly ScheduleDateBlock[]): ScheduleDateBlock[] {
+  return dates.map((d) => ({
+    id: d.id,
+    dateText: d.dateText,
+    sprayProducts: d.sprayProducts.map((item) => ({...item})),
+    basalProducts: (d.basalProducts ?? []).map((item) => ({...item})),
+    dripProducts: d.dripProducts.map((item) => ({...item})),
+  }));
+}
+
+function hasDateBlocksContentForCategory(
+  dates: readonly ScheduleDateBlock[],
+  category: ScheduleCategory
+): boolean {
+  if (dates.length > 1) return true;
+  return dates.some(
+    (d) =>
+      d.dateText.trim().length > 0 ||
+      getDateBlockChannelItems(d, category).length > 0
+  );
+}
+
+function areDateBlocksEqualForCategory(
+  a: readonly ScheduleDateBlock[],
+  b: readonly ScheduleDateBlock[],
+  category: ScheduleCategory
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].dateText !== b[i].dateText) return false;
+    const itemsA = getDateBlockChannelItems(a[i], category);
+    const itemsB = getDateBlockChannelItems(b[i], category);
+    if (itemsA.length !== itemsB.length) return false;
+    for (let j = 0; j < itemsA.length; j += 1) {
+      if (
+        itemsA[j].lineId !== itemsB[j].lineId ||
+        itemsA[j].sourceId !== itemsB[j].sourceId ||
+        itemsA[j].doseValue !== itemsB[j].doseValue ||
+        itemsA[j].doseRaw !== itemsB[j].doseRaw
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function getSavedCategoriesInOrder(draft: ScheduleDraft): ScheduleCategory[] {
+  const saved = draft.savedSections ?? {};
+  return CATEGORY_FIXED_ORDER.filter((cat) => {
+    const blocks = saved[cat];
+    return Array.isArray(blocks) && blocks.length > 0 && hasDateBlocksContentForCategory(blocks, cat);
+  });
+}
+
+export function isCategorySaved(draft: ScheduleDraft, category: ScheduleCategory): boolean {
+  const blocks = draft.savedSections?.[category];
+  return Array.isArray(blocks) && blocks.length > 0 && hasDateBlocksContentForCategory(blocks, category);
+}
+
 export function validateScheduleBeforePreview(
   draft: ScheduleDraft
 ): {ok: true} | {ok: false; error: string} {
   const hasFarmer = draft.farmerName.trim().length > 0;
-  const hasCategory =
+  const hasCurrentCategory =
     draft.category === 'spray' || draft.category === 'basal' || draft.category === 'drip';
+  const hasSavedCategory = getSavedCategoriesInOrder(draft).length > 0;
+  const hasCategory = hasCurrentCategory || hasSavedCategory;
 
   if (!hasFarmer && !hasCategory) {
     return {
@@ -390,17 +458,195 @@ export function hasScheduleCategoryProgress(draft: ScheduleDraft): boolean {
   );
 }
 
+export function hasUnsavedCategoryProgress(draft: ScheduleDraft): boolean {
+  if (!draft.category) return false;
+  const savedBlocks = draft.savedSections?.[draft.category];
+  if (!savedBlocks || savedBlocks.length === 0) {
+    return hasScheduleCategoryProgress(draft);
+  }
+  return !areDateBlocksEqualForCategory(draft.dates, savedBlocks, draft.category);
+}
+
+export function commitCurrentCategoryToDraft(draft: ScheduleDraft): ScheduleDraft {
+  if (!draft.category) return draft;
+  const currentCat = draft.category;
+  const nextSaved: SavedScheduleSections = {...(draft.savedSections ?? {})};
+
+  if (hasDateBlocksContentForCategory(draft.dates, currentCat)) {
+    nextSaved[currentCat] = cloneDateBlocks(draft.dates);
+  }
+
+  return {
+    ...draft,
+    savedSections: nextSaved,
+  };
+}
+
+export function saveAndSwitchScheduleCategory(
+  draft: ScheduleDraft,
+  nextCategory: ScheduleCategory,
+  freshDateId: string
+): ScheduleDraft {
+  const committed = commitCurrentCategoryToDraft(draft);
+  const nextSaved = committed.savedSections ?? {};
+  const existingTarget = nextSaved[nextCategory];
+
+  return {
+    ...committed,
+    category: nextCategory,
+    dates:
+      existingTarget && existingTarget.length > 0
+        ? cloneDateBlocks(existingTarget)
+        : [createEmptyDateBlock(freshDateId)],
+    basalDoses: [],
+  };
+}
+
+export function clearAndSwitchScheduleCategory(
+  draft: ScheduleDraft,
+  nextCategory: ScheduleCategory,
+  freshDateId: string
+): ScheduleDraft {
+  // Keeps all already-saved sections for other categories untouched, clears only current unsaved form
+  const nextSaved: SavedScheduleSections = {...(draft.savedSections ?? {})};
+  const existingTarget = nextSaved[nextCategory];
+
+  return {
+    farmerName: draft.farmerName,
+    category: nextCategory,
+    dates:
+      existingTarget && existingTarget.length > 0
+        ? cloneDateBlocks(existingTarget)
+        : [createEmptyDateBlock(freshDateId)],
+    basalDoses: [],
+    savedSections: nextSaved,
+  };
+}
+
+export function switchScheduleCategoryDirect(
+  draft: ScheduleDraft,
+  nextCategory: ScheduleCategory,
+  freshDateId: string
+): ScheduleDraft {
+  const nextSaved: SavedScheduleSections = {...(draft.savedSections ?? {})};
+  const existingTarget = nextSaved[nextCategory];
+
+  return {
+    ...draft,
+    category: nextCategory,
+    dates:
+      existingTarget && existingTarget.length > 0
+        ? cloneDateBlocks(existingTarget)
+        : [createEmptyDateBlock(freshDateId)],
+    basalDoses: [],
+    savedSections: nextSaved,
+  };
+}
+
 export function switchScheduleCategoryAndClear(
   draft: ScheduleDraft,
   nextCategory: ScheduleCategory,
   freshDateId: string
 ): ScheduleDraft {
+  return clearAndSwitchScheduleCategory(draft, nextCategory, freshDateId);
+}
+
+export function deleteSavedCategoryFromDraft(
+  draft: ScheduleDraft,
+  categoryToDelete: ScheduleCategory,
+  freshDateId: string
+): ScheduleDraft {
+  const nextSaved: SavedScheduleSections = {...(draft.savedSections ?? {})};
+  delete nextSaved[categoryToDelete];
+
+  if (draft.category === categoryToDelete) {
+    return {
+      ...draft,
+      category: null,
+      dates: [createEmptyDateBlock(freshDateId)],
+      basalDoses: [],
+      savedSections: nextSaved,
+    };
+  }
+
   return {
-    farmerName: draft.farmerName,
-    category: nextCategory,
-    dates: [createEmptyDateBlock(freshDateId)],
-    basalDoses: [],
+    ...draft,
+    savedSections: nextSaved,
   };
+}
+
+export interface EffectiveCategorySection {
+  category: ScheduleCategory;
+  dates: ScheduleDateBlock[];
+  isSaved: boolean;
+  isCurrent: boolean;
+}
+
+export function getEffectiveCategorySections(
+  draft: ScheduleDraft
+): EffectiveCategorySection[] {
+  const saved = draft.savedSections ?? {};
+  const result: EffectiveCategorySection[] = [];
+
+  for (const cat of CATEGORY_FIXED_ORDER) {
+    const isCurrent = draft.category === cat;
+    const savedBlocks = saved[cat];
+    const hasSaved = Boolean(
+      savedBlocks && savedBlocks.length > 0 && hasDateBlocksContentForCategory(savedBlocks, cat)
+    );
+
+    if (isCurrent) {
+      const hasCurrentContent = hasDateBlocksContentForCategory(draft.dates, cat);
+      const anyOtherSaved = CATEGORY_FIXED_ORDER.some(
+        (other) => other !== cat && Boolean(saved[other]?.length)
+      );
+      if (hasCurrentContent || !anyOtherSaved) {
+        result.push({
+          category: cat,
+          dates: draft.dates,
+          isSaved: hasSaved,
+          isCurrent: true,
+        });
+      }
+    } else if (hasSaved && savedBlocks) {
+      result.push({
+        category: cat,
+        dates: savedBlocks,
+        isSaved: true,
+        isCurrent: false,
+      });
+    }
+  }
+
+  return result;
+}
+
+export function getAllScheduleDatesAcrossDraft(draft: ScheduleDraft): string[] {
+  const sections = getEffectiveCategorySections(draft);
+  const dates: string[] = [];
+  if (sections.length > 0) {
+    for (const sec of sections) {
+      for (const block of sec.dates) {
+        const normalized = normalizeScheduleDateDisplay(block.dateText).trim();
+        if (normalized.length > 0) {
+          dates.push(normalized);
+        }
+      }
+    }
+  } else {
+    for (const block of draft.dates) {
+      const normalized = normalizeScheduleDateDisplay(block.dateText).trim();
+      if (normalized.length > 0) {
+        dates.push(normalized);
+      }
+    }
+  }
+  return dates;
+}
+
+export function getFirstScheduleDateAcrossDraft(draft: ScheduleDraft): string {
+  const dates = getAllScheduleDatesAcrossDraft(draft);
+  return dates[0] ?? '';
 }
 
 export function getScheduleCategoryLabel(category: ScheduleCategory | null): string {

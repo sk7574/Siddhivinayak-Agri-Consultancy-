@@ -5,19 +5,30 @@ import {
   addBasalToDraft,
   addNextDateBlock,
   addProductToDateBlock,
+  clearAndSwitchScheduleCategory,
+  commitCurrentCategoryToDraft,
   createInitialScheduleDraft,
+  deleteSavedCategoryFromDraft,
   filterStrictCategoryProducts,
   formatCalendarDateForInput,
   formatPickerProductLabel,
+  getAllScheduleDatesAcrossDraft,
+  getEffectiveCategorySections,
+  getFirstScheduleDateAcrossDraft,
   getLineDisplayDose,
+  getSavedCategoriesInOrder,
   getScheduleSummary,
   hasScheduleCategoryProgress,
+  hasUnsavedCategoryProgress,
+  isCategorySaved,
   isLineDoseModified,
   removeDateBlock,
   removeLineFromDraft,
   resetLineDoseToOriginal,
+  saveAndSwitchScheduleCategory,
   searchAndSortScheduleProducts,
   switchScheduleCategoryAndClear,
+  switchScheduleCategoryDirect,
   updateDateBlockText,
   updateLineTemporaryDose,
   validateScheduleBeforePreview,
@@ -194,3 +205,130 @@ test('removeLineFromDraft and removeDateBlock remove targeted items safely', () 
   draft = removeDateBlock(draft, 'date_1');
   assert.equal(draft.dates.length, 1);
 });
+
+test('Save & Switch saves all 3 categories for same farmer, keeps farmerName, and loads saved sections cleanly in Spray -> Basal -> Drip order', () => {
+  // 1. Build Drip first (out of order) to verify fixed order Spray -> Basal -> Drip regardless of creation order
+  let draft = createInitialScheduleDraft('d_drip_1', 'drip');
+  draft.farmerName = 'Ramesh Patil';
+  draft = updateDateBlockText(draft, 'd_drip_1', '28 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd_drip_1', 'drip', SAMPLE_DRIP_LIQUID, 'l_dr1');
+  assert.equal(hasUnsavedCategoryProgress(draft), true);
+
+  // Save & Switch to Spray -> opens fresh Spray form while Drip is Saved
+  draft = saveAndSwitchScheduleCategory(draft, 'spray', 'd_spray_1');
+  assert.equal(draft.farmerName, 'Ramesh Patil');
+  assert.equal(draft.category, 'spray');
+  assert.equal(draft.dates.length, 1);
+  assert.equal(draft.dates[0].dateText, '');
+  assert.equal(isCategorySaved(draft, 'drip'), true);
+  assert.equal(isCategorySaved(draft, 'spray'), false);
+
+  // Build Spray with 2 dates
+  draft = updateDateBlockText(draft, 'd_spray_1', '18 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd_spray_1', 'spray', SAMPLE_SPRAY_POWDER, 'l_s1');
+  draft = addNextDateBlock(draft, 'd_spray_2');
+  draft = updateDateBlockText(draft, 'd_spray_2', '25 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd_spray_2', 'spray', SAMPLE_SPRAY_POWDER, 'l_s2');
+
+  // Save & Switch to Basal Dose
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'd_basal_1');
+  assert.equal(draft.category, 'basal');
+  assert.deepEqual(getSavedCategoriesInOrder(draft), ['spray', 'drip']);
+  assert.equal(draft.dates[0].dateText, '');
+
+  // Right after switching to empty Basal, effective sections show Spray then Drip (no empty Basal orphan)
+  assert.deepEqual(
+    getEffectiveCategorySections(draft).map((s) => s.category),
+    ['spray', 'drip']
+  );
+
+  // Add Basal Dose product
+  draft = updateDateBlockText(draft, 'd_basal_1', '20 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd_basal_1', 'basal', SAMPLE_BASAL, 'l_b1');
+
+  // Fixed order is always Spray -> Basal -> Drip
+  assert.deepEqual(
+    getEffectiveCategorySections(draft).map((s) => s.category),
+    ['spray', 'basal', 'drip']
+  );
+  assert.equal(getFirstScheduleDateAcrossDraft(draft), '18 Dec 2026');
+  assert.deepEqual(getAllScheduleDatesAcrossDraft(draft), [
+    '18 Dec 2026',
+    '25 Dec 2026',
+    '20 Dec 2026',
+    '28 Dec 2026',
+  ]);
+});
+
+test('switching back to saved Spray loads old 2 dates, editing updates in-place with zero duplicates, and Clear & Switch preserves saved categories', () => {
+  let draft = createInitialScheduleDraft('d1', 'spray');
+  draft.farmerName = 'Ganesh Patil';
+  draft = updateDateBlockText(draft, 'd1', '18 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd1', 'spray', SAMPLE_SPRAY_POWDER, 'l1');
+  draft = addNextDateBlock(draft, 'd2');
+  draft = updateDateBlockText(draft, 'd2', '25 Dec 2026');
+  draft = addProductToDateBlock(draft, 'd2', 'spray', SAMPLE_SPRAY_POWDER, 'l2');
+
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
+  draft = updateDateBlockText(draft, 'b1', '20 Dec 2026');
+  draft = addProductToDateBlock(draft, 'b1', 'basal', SAMPLE_BASAL, 'lb1');
+
+  // Save Basal & Switch back to Spray -> old 2 dates load
+  draft = saveAndSwitchScheduleCategory(draft, 'spray', 'unused');
+  assert.equal(draft.category, 'spray');
+  assert.equal(draft.dates.length, 2);
+  assert.equal(draft.dates[0].dateText, '18 Dec 2026');
+  assert.equal(draft.dates[1].dateText, '25 Dec 2026');
+  // Unchanged saved section should not trigger unsaved progress warning on direct switch
+  assert.equal(hasUnsavedCategoryProgress(draft), false);
+
+  // Modify dose on Spray -> now has unsaved edits
+  draft = updateLineTemporaryDose(draft, {kind: 'date', dateId: 'd1', channel: 'spray'}, 'l1', '750');
+  assert.equal(hasUnsavedCategoryProgress(draft), true);
+
+  // Commit / preview produces updated Spray + Basal with no duplicate sections
+  const committed = commitCurrentCategoryToDraft(draft);
+  const sections = getEffectiveCategorySections(committed);
+  assert.deepEqual(sections.map((s) => s.category), ['spray', 'basal']);
+  assert.equal(sections[0].dates[0].sprayProducts[0].doseValue, 750);
+
+  // Start typing unsaved Drip, then Clear & Switch to Spray: clears Drip only, preserves Spray and Basal
+  draft = saveAndSwitchScheduleCategory(committed, 'drip', 'dr1');
+  draft = updateDateBlockText(draft, 'dr1', '30 Dec 2026');
+  draft = clearAndSwitchScheduleCategory(draft, 'spray', 'unused2');
+  assert.equal(isCategorySaved(draft, 'spray'), true);
+  assert.equal(isCategorySaved(draft, 'basal'), true);
+  assert.equal(isCategorySaved(draft, 'drip'), false);
+});
+
+test('deleteSavedCategoryFromDraft deletes only target category and keeps others + farmerName', () => {
+  let draft = createInitialScheduleDraft('s1', 'spray');
+  draft.farmerName = 'Suresh Kale';
+  draft = updateDateBlockText(draft, 's1', '18 Dec 2026');
+  draft = addProductToDateBlock(draft, 's1', 'spray', SAMPLE_SPRAY_POWDER, 'ls1');
+  draft = saveAndSwitchScheduleCategory(draft, 'basal', 'b1');
+  draft = updateDateBlockText(draft, 'b1', '20 Dec 2026');
+  draft = addProductToDateBlock(draft, 'b1', 'basal', SAMPLE_BASAL, 'lb1');
+  draft = saveAndSwitchScheduleCategory(draft, 'drip', 'dr1');
+  draft = updateDateBlockText(draft, 'dr1', '28 Dec 2026');
+  draft = addProductToDateBlock(draft, 'dr1', 'drip', SAMPLE_DRIP_LIQUID, 'ldr1');
+
+  // Delete middle saved category (basal) while editing drip
+  draft = deleteSavedCategoryFromDraft(draft, 'basal', 'fresh');
+  assert.equal(draft.farmerName, 'Suresh Kale');
+  assert.equal(isCategorySaved(draft, 'spray'), true);
+  assert.equal(isCategorySaved(draft, 'basal'), false);
+  assert.equal(draft.category, 'drip');
+  assert.deepEqual(
+    getEffectiveCategorySections(draft).map((s) => s.category),
+    ['spray', 'drip']
+  );
+
+  // Switch directly when target is already saved and current was cleared
+  draft = deleteSavedCategoryFromDraft(draft, 'drip', 'fresh2');
+  assert.equal(draft.category, null);
+  draft = switchScheduleCategoryDirect(draft, 'spray', 'fresh3');
+  assert.equal(draft.category, 'spray');
+  assert.equal(draft.dates[0].dateText, '18 Dec 2026');
+});
+
