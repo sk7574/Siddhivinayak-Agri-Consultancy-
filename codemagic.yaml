@@ -28,6 +28,8 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
+      android_signing:
+        - siddhivinayak
       node: 22
       java: 21
     scripts:
@@ -50,3 +52,21 @@ workflows:
           ./gradlew assembleRelease
     artifacts:
       - android/app/build/outputs/apk/release/*.apk
+  generate-keystore:
+    name: generate-keystore
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      java: 21
+      groups:
+        - keystore_gen
+    scripts:
+      - name: Generate Android release keystore
+        script: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "KEYSTORE_PASSWORD environment variable is not set" >&2
+            exit 1
+          fi
+          keytool -genkeypair -v -keystore siddhivinayak.keystore -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias siddhivinayak -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" -dname "CN=Siddhivinayak Consultancy, O=Siddhivinayak Consultancy, C=IN"
+    artifacts:
+      - siddhivinayak.keystore
